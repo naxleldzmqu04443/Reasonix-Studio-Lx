@@ -64,6 +64,10 @@ func (m *checkpointManager) enabled() bool {
 // beginWithObserver opens a checkpoint and updates the mutation observer's
 // ownership turn for subsequent captures.
 func (m *checkpointManager) beginWithObserver(input string, msgIndex int, obs *checkpoint.MutationObserver) (int, *checkpoint.Store, bool) {
+	return m.begin(input, msgIndex, obs, false)
+}
+
+func (m *checkpointManager) begin(input string, msgIndex int, obs *checkpoint.MutationObserver, steer bool) (int, *checkpoint.Store, bool) {
 	m.mu.Lock()
 	store := m.store
 	if store == nil {
@@ -78,7 +82,14 @@ func (m *checkpointManager) beginWithObserver(input string, msgIndex int, obs *c
 		obs.NoteCrossTurnBackgroundWriter(turn)
 		obs.SetOwnershipTurn(turn)
 	}
-	store.Begin(turn, input, msgIndex)
+	if steer {
+		store.BeginSteer(turn, input, msgIndex)
+		if obs != nil {
+			obs.NoteCrossTurnBackgroundWriter(turn)
+		}
+	} else {
+		store.Begin(turn, input, msgIndex)
+	}
 	return turn, store, true
 }
 
@@ -137,6 +148,18 @@ func (c *Controller) beginCheckpoint(ctx context.Context, input string) {
 	c.mu.Unlock()
 }
 
+func (c *Controller) beginSteerCheckpoint(session *agent.Session, text string) *int {
+	if c.executor == nil || c.executor.Session() != session {
+		return nil
+	}
+	turn, _, ok := c.checkpoints.begin(text, session.Len(), c.mutationObserver, true)
+	if !ok {
+		return nil
+	}
+	atomic.AddInt64(&c.sessionRevision, 1)
+	return &turn
+}
+
 // validatedCheckpointTurn returns the checkpoint only while its original
 // boundary still names the real user message committed by this guarded turn.
 // Stale or synthetic candidates fail closed rather than being relocated.
@@ -157,7 +180,7 @@ func (c *Controller) validatedCheckpointTurn(completion *guardedTurnCompletion) 
 	}
 	message := messages[candidate.messageIndex]
 	if message.Role != provider.RoleUser || message.LocalOnly ||
-		!agent.IsUserAuthoredTurn(agent.UserMessageText(message)) ||
+		!agent.IsUserAuthoredMessage(message) ||
 		(message.CreatedAt > 0 && candidate.openedAt > 0 && message.CreatedAt < candidate.openedAt) {
 		return nil
 	}
@@ -176,17 +199,68 @@ func (m *checkpointManager) matchesBoundary(store *checkpoint.Store, turn, messa
 // boundaries. The desktop transcript uses this authoritative map instead of
 // recounting visible user bubbles, which can diverge when synthetic user-role
 // messages are hidden from the UI.
-func (m *checkpointManager) turnsByMessageIndex() map[int]int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make(map[int]int, len(m.bound))
-	for turn, index := range m.bound {
+func (m *checkpointManager) turnsByMessageIndex(messages []provider.Message) map[int]int {
+	bounds := m.resolvedBoundaries(messages)
+	out := make(map[int]int, len(bounds))
+	for turn, index := range bounds {
+		if index < 0 || index >= len(messages) || messages[index].Role != provider.RoleUser || messages[index].LocalOnly {
+			continue
+		}
+		if _, steer := agent.SteerText(messages[index].Content); steer {
+			if messages[index].SteerCheckpoint == nil || *messages[index].SteerCheckpoint != turn {
+				continue
+			}
+		}
 		if existing, ok := out[index]; ok && existing < turn {
 			continue
 		}
 		out[index] = turn
 	}
 	return out
+}
+
+// Steers can move when an interrupted transcript is normalized. Resolve their
+// boundary from the durable message anchor before allowing a truncation.
+func (m *checkpointManager) resolvedBoundaries(messages []provider.Message) map[int]int {
+	out := make(map[int]int)
+	store := m.storeRef()
+	if store == nil {
+		return out
+	}
+	bounds := store.RewindBoundaries()
+	for turn, boundary := range bounds {
+		if !boundary.Steer {
+			out[turn] = boundary.Index
+		}
+	}
+	seen := make(map[int]bool)
+	for index, message := range messages {
+		if message.SteerCheckpoint == nil || message.Role != provider.RoleUser || message.LocalOnly {
+			continue
+		}
+		turn := *message.SteerCheckpoint
+		if !bounds[turn].Steer {
+			continue
+		}
+		if _, ok := agent.UserSteerText(message.Content); !ok {
+			continue
+		}
+		if seen[turn] {
+			delete(out, turn)
+			continue
+		}
+		seen[turn] = true
+		out[turn] = index
+	}
+	return out
+}
+
+func (c *Controller) checkpointBoundary(turn int) (int, bool) {
+	if c.executor == nil {
+		return 0, false
+	}
+	boundary, ok := c.checkpoints.resolvedBoundaries(c.executor.Session().Snapshot())[turn]
+	return boundary, ok
 }
 
 // boundary returns the recorded turn-start message index, if any.

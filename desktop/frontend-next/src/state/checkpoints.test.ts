@@ -33,4 +33,19 @@ describe("pairCheckpoints", () => {
 
     expect(pairCheckpoints(items, checkpoints).get("live")?.turn).toBe(4);
   });
+
+  it("does not let an older steer without a checkpoint consume a normal point", () => {
+    const items: Item[] = [
+      { t: "user", id: "old-steer", text: "same", steer: true, checkpointTurn: null },
+      { t: "user", id: "regular", text: "same" },
+      { t: "user", id: "new-steer", text: "same", steer: true, checkpointTurn: 2 },
+    ];
+    const paired = pairCheckpoints(items, [
+      { turn: 1, prompt: "same", files: 1 },
+      { turn: 2, prompt: "same", files: 1 },
+    ]);
+    expect(paired.has("old-steer")).toBe(false);
+    expect(paired.get("regular")?.turn).toBe(1);
+    expect(paired.get("new-steer")?.turn).toBe(2);
+  });
 });

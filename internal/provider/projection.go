@@ -19,7 +19,7 @@ func ProjectionMessages(msgs []Message) []Message { return projectMessages(msgs,
 func projectMessages(msgs []Message, keepExecution bool) []Message {
 	needsCopy := false
 	for _, m := range msgs {
-		if m.LocalOnly || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || (!keepExecution && (m.ToolExecution != nil || m.ImageArtifactPath != "" || m.ToolResultStatus != "")) {
+		if m.LocalOnly || m.RawContent != "" || m.ProviderContent != "" || m.DecisionReceipt != nil || len(m.DecisionReceipts) > 0 || m.SteerCheckpoint != nil || (!keepExecution && (m.ToolExecution != nil || m.ImageArtifactPath != "" || m.ToolResultStatus != "")) {
 			needsCopy = true
 			break
 		}
@@ -37,6 +37,7 @@ func projectMessages(msgs []Message, keepExecution bool) []Message {
 			candidate.ProviderContent = ""
 		}
 		candidate.RawContent = ""
+		candidate.SteerCheckpoint = nil
 		candidate.DecisionReceipt = nil
 		candidate.DecisionReceipts = nil
 		if !keepExecution {

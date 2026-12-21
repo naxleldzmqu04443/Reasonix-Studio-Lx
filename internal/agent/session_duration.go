@@ -40,7 +40,11 @@ func scanSessionWorkDuration(messages []provider.Message) sessionDurationCache {
 		if message.Role == provider.RoleUser {
 			// A steer is delivered inside the current run. Splitting here would add
 			// the pre-steer elapsed prefix twice when the next assistant arrives.
-			if _, steer := SteerText(message.Content); steer {
+			content := message.Content
+			if hasOpenTag(content, "workspace") {
+				content, _ = trimLeadingTransientBlock(content, "workspace")
+			}
+			if _, steer := SteerText(content); steer {
 				continue
 			}
 			flush()

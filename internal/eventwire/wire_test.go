@@ -283,6 +283,14 @@ func TestToWireTurnDoneCheckpointTurnPreservesZeroAndOmitsNil(t *testing.T) {
 	}
 }
 
+func TestToWireSteerPreservesCheckpointTurn(t *testing.T) {
+	turn := 0
+	wire := ToWire(event.Event{Kind: event.Steer, ItemID: "id", CheckpointTurn: &turn})
+	if wire.CheckpointTurn == nil || *wire.CheckpointTurn != 0 {
+		t.Fatalf("steer checkpoint = %v", wire.CheckpointTurn)
+	}
+}
+
 func TestToWireMessageMemoryCitations(t *testing.T) {
 	w := ToWire(event.Event{
 		Kind: event.Message,

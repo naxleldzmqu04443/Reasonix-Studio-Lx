@@ -108,10 +108,13 @@ func (a *Agent) executeOne(ctx context.Context, turn *turnRuntime, call provider
 	if blocked, early := a.resolveToolPolicy(ctx, turn, plan); early {
 		return blocked
 	}
+	if a.hasReadySteer() {
+		return steerSkippedOutcome(plan.execTool, plan.execArgs)
+	}
 	if blocked, early := a.prepareToolExecution(ctx, plan); early {
 		return blocked
 	}
-	return a.finishToolExecution(ctx, plan)
+	return a.executeSteerAware(ctx, plan)
 }
 
 // parseToolCall resolves the canonical tool, rejects ambiguity/unknown tools,

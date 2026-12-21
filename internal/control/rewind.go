@@ -106,18 +106,17 @@ func (c *Controller) PrepareRewind(turn int, scope RewindScope) (checkpoint.Rewi
 		}
 		return checkpoint.RewindPlan{}, c.rewindFail(err)
 	}
+	boundary, hasBound := c.checkpointBoundary(turn)
+	store := c.checkpoints.storeRef()
+	rev := atomic.LoadInt64(&c.sessionRevision)
 	// Release rotation before file precheck I/O.
 	c.endRotation()
-
-	boundary, hasBound := c.checkpoints.boundary(turn)
-	store := c.checkpoints.storeRef()
 	if store == nil {
 		return checkpoint.RewindPlan{}, c.rewindFail(fmt.Errorf("checkpoints unavailable"))
 	}
 	if obs := c.mutationObserver; obs != nil {
 		store.SetActiveWriters(obs.ActiveWriters())
 	}
-	rev := atomic.LoadInt64(&c.sessionRevision)
 	plan, err := store.PrepareRewind(turn, checkpoint.RewindScope(scope), rev, boundary, hasBound)
 	if err != nil {
 		return plan, c.rewindFail(err)
@@ -270,7 +269,7 @@ func (c *Controller) Rewind(turn int, scope RewindScope) error {
 	}
 	defer c.endRotation()
 
-	boundary, hasBound := c.checkpoints.boundary(turn)
+	boundary, hasBound := c.checkpointBoundary(turn)
 	var forward []byte
 	if scope == RewindConversation || scope == RewindBoth {
 		if !hasBound {
@@ -351,6 +350,7 @@ func (c *Controller) wireMutationObserver() {
 	})
 	c.mutationObserver = obs
 	c.executor.SetMutationObserver(obs)
+	c.executor.SetSteerCheckpointHook(c.beginSteerCheckpoint)
 	// Keep legacy pre-edit hook as a secondary path when observer is absent on
 	// a cloned agent; with observer set, BeforeMutation is preferred.
 	c.executor.SetPreEditHook(func(ch diff.Change) {

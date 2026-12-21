@@ -1,11 +1,16 @@
 package control
 
 import (
+	"context"
 	"errors"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"reasonix/internal/agent"
+	"reasonix/internal/event"
+	"reasonix/internal/jobs"
 	"reasonix/internal/tool"
 )
 
@@ -137,4 +142,56 @@ func TestScheduleRuntimePersistsAfterLastTimerStops(t *testing.T) {
 		t.Fatalf("reloaded timer work = %dms, want %dms", got, want)
 	}
 	reloaded.close()
+}
+
+func TestSessionRuntimeCountsBackgroundWorkAfterForegroundFinishes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	manager := jobs.NewManager(event.Discard)
+	defer manager.Close()
+	sessionID := agent.BranchID(path)
+	manager.SetActiveSessionPath(sessionID, path)
+	m := newScheduleManager(false, nil)
+	m.jobWatch.manager = manager
+	m.rebind(path)
+	defer m.close()
+	m.setForegroundActive(true)
+	release := make(chan struct{})
+	job := manager.StartForSession(sessionID, "bash", "test", func(ctx context.Context, _ io.Writer) (string, error) {
+		select {
+		case <-release:
+			return "", nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	})
+	time.Sleep(15 * time.Millisecond)
+	if got := m.idleWorkDuration(); got != 0 {
+		t.Fatalf("background work counted during foreground: %dms", got)
+	}
+	m.setForegroundActive(false)
+	time.Sleep(20 * time.Millisecond)
+	if got := m.idleWorkDuration(); got < 10 {
+		t.Fatalf("background-only work did not advance: %dms", got)
+	}
+	close(release)
+	manager.WaitForSession(context.Background(), sessionID, []string{job.ID}, 1)
+	deadline := time.Now().Add(time.Second)
+	for manager.HasUnfinishedForSession(sessionID) {
+		if time.Now().After(deadline) {
+			t.Fatal("background job did not finish")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	want := m.idleWorkDuration()
+	time.Sleep(15 * time.Millisecond)
+	if got := m.idleWorkDuration(); got != want {
+		t.Fatalf("runtime continued after the last background job: %dms -> %dms", want, got)
+	}
+	reloaded := newScheduleManager(false, nil)
+	reloaded.rebind(path)
+	defer reloaded.close()
+	if got := reloaded.idleWorkDuration(); got != want {
+		t.Fatalf("reloaded background work = %dms, want %dms", got, want)
+	}
 }

@@ -7,37 +7,58 @@ import (
 
 // DeleteItem removes metadata first, then the blob (crash may leave orphan).
 func (s *Store) DeleteItem(id string) error {
+	_, err := s.removePendingItem(id, false, false)
+	return err
+}
+
+// WithdrawSteer returns the original envelope and removes it in one transaction.
+// The caller may allow accepted items only while holding the agent queue lock.
+func (s *Store) WithdrawSteer(id string, allowAccepted bool) (PromptEnvelope, error) {
+	return s.removePendingItem(id, true, allowAccepted)
+}
+
+func (s *Store) removePendingItem(id string, withdraw, allowAccepted bool) (PromptEnvelope, error) {
 	if s == nil {
-		return ErrClosed
+		return PromptEnvelope{}, ErrClosed
 	}
 	id = strings.TrimSpace(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	release, err := s.beginDiskTransactionLocked()
 	if err != nil {
-		return err
+		return PromptEnvelope{}, err
 	}
 	defer release()
 	if err := s.mutableLocked(); err != nil {
-		return err
+		return PromptEnvelope{}, err
 	}
 	meta, ok := s.man.item(id)
 	if !ok {
-		return ErrNotFound
+		return PromptEnvelope{}, ErrNotFound
 	}
-	if !isPendingState(meta.State) {
-		return ErrInvalidState
+	if !isPendingState(meta.State) && !(allowAccepted && meta.State == StateSteerAccepted) {
+		return PromptEnvelope{}, ErrInvalidState
+	}
+	var env PromptEnvelope
+	if withdraw {
+		if meta.Intent != IntentSteer {
+			return PromptEnvelope{}, ErrInvalidState
+		}
+		env, err = s.readBlobLocked(blobNameFor(meta), meta.Checksum)
+		if err != nil {
+			return PromptEnvelope{}, err
+		}
 	}
 	next := s.man.clone()
 	keys := next.idempotencyKeysFor(id)
 	next.rememberReceipt(keys, id, Disposition("deleted"), time.Now().UTC())
 	removed, _ := next.removeItem(id)
 	if err := s.commitManifestLocked(next); err != nil {
-		return err
+		return PromptEnvelope{}, err
 	}
 	s.removeBlobLocked(blobNameFor(removed))
 	s.notifyLocked(s.snapshotLocked())
-	return nil
+	return env, nil
 }
 
 // DiscardPendingItems removes the named, not-yet-admitted items in one
@@ -229,6 +250,46 @@ func (s *Store) SetState(id string, state InboxState, blockReason string) error 
 	}
 	s.notifyLocked(s.snapshotLocked())
 	return nil
+}
+
+// ClaimPendingSteers admits still-pending guidance from the selected source
+// in one commit. IDs already withdrawn or delivered are ignored.
+func (s *Store) ClaimPendingSteers(ids map[string]struct{}, source string) ([]string, error) {
+	if s == nil {
+		return nil, ErrClosed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	release, err := s.beginDiskTransactionLocked()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if err := s.mutableLocked(); err != nil {
+		return nil, err
+	}
+	next := s.man.clone()
+	var admitted []string
+	now := time.Now().UTC()
+	for index, item := range next.Items {
+		if _, selected := ids[item.ID]; !selected || item.Source != source || item.Intent != IntentSteer {
+			continue
+		}
+		if item.State != StateQueued && item.State != StateUncertain {
+			continue
+		}
+		item.State, item.BlockReason, item.UpdatedAt = StateSteerAccepted, "", now
+		next.Items[index] = item
+		admitted = append(admitted, item.ID)
+	}
+	if len(admitted) == 0 {
+		return nil, nil
+	}
+	if err := s.commitManifestLocked(next); err != nil {
+		return nil, err
+	}
+	s.notifyLocked(s.snapshotLocked())
+	return admitted, nil
 }
 
 // ClaimItem atomically transitions one queued item to running. It is the

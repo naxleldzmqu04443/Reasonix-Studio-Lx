@@ -9,6 +9,7 @@ const net = require("net");
 const path = require("path");
 const readline = require("readline");
 const { BrowserManager } = require("./browser_manager.cjs");
+const { imagePreviewHTML } = require("./image_preview.cjs");
 
 // Match electron-builder's appId so every native Reasonix window shares one
 // Windows taskbar group while still remaining a normal top-level window.
@@ -278,7 +279,7 @@ const wireIPC = () => {
       minimizable: true,
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
-    const html = `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark"><style>html,body{margin:0;width:100%;height:100%;background:#101319;display:grid;place-items:center}img{max-width:100%;max-height:100%;object-fit:contain}</style><img alt="preview" src="${source}">`;
+    const html = imagePreviewHTML(source);
     await preview.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     preview.show();
     return true;

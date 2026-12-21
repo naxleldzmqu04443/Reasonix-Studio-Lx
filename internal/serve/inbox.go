@@ -21,6 +21,9 @@ func (s *Server) registerInboxRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /inbox/resume", s.inboxResume)
 	mux.HandleFunc("POST /inbox/items/{id}/retry", s.inboxRetry)
 	mux.HandleFunc("POST /inbox/items/{id}/refresh", s.inboxRefresh)
+	mux.HandleFunc("POST /inbox/items/{id}/send-now", s.inboxSendNow)
+	mux.HandleFunc("POST /inbox/send-steers-now", s.inboxSendSteersNow)
+	mux.HandleFunc("POST /inbox/items/{id}/withdraw", s.inboxWithdraw)
 }
 
 func (s *Server) inboxAPI() control.SessionAPI {
@@ -188,4 +191,36 @@ func (s *Server) inboxRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) inboxSendNow(w http.ResponseWriter, r *http.Request) {
+	if err := s.inboxAPI().SendInboxSteerNow(r.PathValue("id")); err != nil {
+		writeInboxError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) inboxSendSteersNow(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil || len(body.IDs) == 0 {
+		missingField(w, "ids")
+		return
+	}
+	if err := s.inboxAPI().SendInboxSteersNow(body.IDs); err != nil {
+		writeInboxError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) inboxWithdraw(w http.ResponseWriter, r *http.Request) {
+	text, err := s.inboxAPI().WithdrawInboxSteer(r.PathValue("id"))
+	if err != nil {
+		writeInboxError(w, err)
+		return
+	}
+	writeJSON(w, map[string]string{"text": text})
 }

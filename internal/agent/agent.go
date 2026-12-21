@@ -326,9 +326,10 @@ type Agent struct {
 	// Entries keep a durable inbox item ID plus a loader so full bodies are not
 	// retained in the agent heap beyond need. Cache miss for the next API call
 	// is unavoidable but limited to one call — the prefix stays stable otherwise.
-	steerMu       sync.Mutex
-	steerQueue    []steerEntry
-	steerConsumed bool
+	steerMu         sync.Mutex
+	steerQueue      []steerEntry
+	steerConsumed   bool
+	steerOperations map[*steerOperation]struct{}
 	// steerRunActive is true while Run is executing. Steer only queues while
 	// it is set; once the turn's exit flush has drained the queue, later
 	// steers are rejected so the caller can deliver them as a regular turn
@@ -568,6 +569,10 @@ func (a *Agent) SetScheduleRuntime(runtime tool.ScheduleRuntime) { a.svc.schedul
 // Prefer SetMutationObserver for v2 capture (before+after fingerprints).
 func (a *Agent) SetPreEditHook(fn func(diff.Change)) { a.svc.preEdit = fn }
 
+func (a *Agent) SetSteerCheckpointHook(fn func(*Session, string) *int) {
+	a.svc.steerCheckpoint = fn
+}
+
 // SetMutationObserver installs the unified mutation observer. When set, it
 // supersedes onPreEdit for capture and also records after-mutation fingerprints.
 // When a task tool is already registered it inherits the observer for sub-agents.
@@ -664,9 +669,17 @@ func midTurnSteerMessage(text string, host bool) string {
 // marker is cut from the returned text, so replay recognizes steers
 // regardless of the session's language and profile settings.
 func SteerText(content string) (string, bool) {
+	return steerTextWithPrefixes(content, []string{MidTurnSteerPrefix, HostNoticePrefix})
+}
+
+func UserSteerText(content string) (string, bool) {
+	return steerTextWithPrefixes(content, []string{MidTurnSteerPrefix})
+}
+
+func steerTextWithPrefixes(content string, prefixes []string) (string, bool) {
 	s := content
 	for {
-		for _, prefix := range []string{MidTurnSteerPrefix, HostNoticePrefix} {
+		for _, prefix := range prefixes {
 			after, found := strings.CutPrefix(s, prefix)
 			if !found {
 				continue
@@ -691,7 +704,7 @@ func SteerText(content string) (string, bool) {
 // false when content does not start with such a block.
 func trimLeadingSteerWrapper(content string) (string, bool) {
 	s := strings.TrimLeft(content, " \t\r\n")
-	for _, tag := range []string{"response-language", "reasoning-language"} {
+	for _, tag := range []string{"response-language", "reasoning-language", "workspace"} {
 		if !strings.HasPrefix(s, "<"+tag+">") {
 			continue
 		}
@@ -704,8 +717,9 @@ func trimLeadingSteerWrapper(content string) (string, bool) {
 
 // SteerPayload is user guidance materialized when a mid-turn steer is consumed.
 type SteerPayload struct {
-	Text   string
-	Images []string
+	Text        string
+	DisplayText string
+	Images      []string
 }
 
 // steerEntry is one mid-turn guidance admission. host marks the ones the
@@ -715,8 +729,9 @@ type steerEntry struct {
 	itemID string
 	load   func() (SteerPayload, error)
 	// text is a fallback when load is nil (legacy Steer(string) path).
-	text string
-	host bool
+	text     string
+	host     bool
+	delivery steerDelivery
 }
 
 // Steer queues a message for mid-turn injection. It reports whether an active
@@ -754,6 +769,9 @@ func (a *Agent) queueSteer(e steerEntry) bool {
 	}
 	a.steerQueue = append(a.steerQueue, e)
 	a.steerConsumed = false
+	if e.delivery == steerImmediate {
+		a.interruptSteerOperationsLocked()
+	}
 	return true
 }
 
@@ -784,6 +802,7 @@ func (a *Agent) consumeSteer() (payload SteerPayload, itemID string, host, ok bo
 		return SteerPayload{}, "", false, false
 	}
 	e := a.steerQueue[0]
+	a.steerQueue[0] = steerEntry{}
 	a.steerQueue = a.steerQueue[1:]
 	a.steerConsumed = len(a.steerQueue) == 0
 	if e.load != nil {
@@ -803,7 +822,7 @@ func (a *Agent) consumeSteer() (payload SteerPayload, itemID string, host, ok bo
 func (a *Agent) closeSteerIntakeIfIdle() bool {
 	a.steerMu.Lock()
 	defer a.steerMu.Unlock()
-	if len(a.steerQueue) > 0 {
+	if a.hasReadySteerLocked(false) {
 		return false
 	}
 	a.steerRunActive = false

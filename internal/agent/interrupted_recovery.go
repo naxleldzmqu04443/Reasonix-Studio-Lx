@@ -58,7 +58,7 @@ func (a *Agent) pendingInterruptedGuidance() []string {
 			}
 			continue
 		}
-		if m.Role == provider.RoleUser && IsUserAuthoredTurn(UserMessageText(m)) {
+		if m.Role == provider.RoleUser && IsUserAuthoredMessage(m) {
 			break
 		}
 	}

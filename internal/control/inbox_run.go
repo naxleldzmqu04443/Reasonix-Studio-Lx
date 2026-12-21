@@ -81,7 +81,7 @@ func (c *Controller) submitPreparedInboxTurn(itemID string, run func(context.Con
 		c.inbox.trackActive(itemID)
 		c.inbox.mu.Unlock()
 		if deliveredSteer != "" {
-			c.sink.Emit(event.Event{Kind: event.Steer, Text: deliveredSteer})
+			c.sink.Emit(event.Event{Kind: event.Steer, Text: deliveredSteer, ItemID: itemID})
 		}
 	})
 }

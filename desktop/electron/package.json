@@ -1,6 +1,6 @@
 {
   "name": "reasonix-studio",
-  "version": "2.4.10",
+  "version": "2.4.11",
   "private": true,
   "description": "Reasonix Studio Electron desktop shell",
   "homepage": "https://github.com/naxleldzmqu04443/ReasonixStudio-Lx",
@@ -28,6 +28,7 @@
     "asar": true,
     "files": [
       "main.cjs",
+      "image_preview.cjs",
       "preload.cjs",
       "browser_manager.cjs",
       "browser_hub.cjs",

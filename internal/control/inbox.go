@@ -59,6 +59,9 @@ type Inbox interface {
 	TrySubmitInboxItem(id string) (sessioninbox.InboxReceipt, error)
 	RunInboxTurn(ctx context.Context, id string) error
 	TrySteerInboxItem(id string) (sessioninbox.InboxReceipt, error)
+	SendInboxSteerNow(id string) error
+	SendInboxSteersNow(ids []string) error
+	WithdrawInboxSteer(id string) (string, error)
 	TryEnqueueAndSteer(req InboxRequest) (sessioninbox.InboxReceipt, error)
 	TryEnqueueFollowup(req InboxRequest) (sessioninbox.InboxReceipt, error)
 }

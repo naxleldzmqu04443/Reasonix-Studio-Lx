@@ -60,6 +60,34 @@ describe("interrupted response", () => {
 });
 
 describe("steer delivery", () => {
+  it("binds each steer and the original turn to their own checkpoint", () => {
+    const state = run([
+      { kind: "__user", id: "regular", text: "start", pending: false },
+      { kind: "turn_started" },
+      { kind: "steer", itemId: "a", text: "change", checkpointTurn: 1 },
+      { kind: "steer", itemId: "b", text: "change", checkpointTurn: 2 },
+      { kind: "turn_done", checkpointTurn: 0 },
+    ]);
+    expect(state.items.filter((item) => item.t === "user").map((item) => [item.id, item.checkpointTurn])).toEqual([
+      ["regular", 0], ["steer:a", 1], ["steer:b", 2],
+    ]);
+    const restored = fromHistory([
+      { role: "user", content: "start", checkpointTurn: 0 },
+      { role: "user", content: "change", steer: true, checkpointTurn: 1 },
+      { role: "user", content: "change", steer: true },
+    ]);
+    expect(restored.items.map((item) => item.t === "user" && item.checkpointTurn)).toEqual([0, 1, null]);
+  });
+  it("adds durable guidance only on delivery and distinguishes identical messages by id", () => {
+    const first = { kind: "steer", itemId: "a", text: "edited text" } as const;
+    const second = { ...first, itemId: "b" };
+    const s = run([{ kind: "turn_started" }, first, first, second]);
+    expect(s.items.filter((item) => item.t === "user")).toMatchObject([
+      { id: "steer:a", text: "edited text" },
+      { id: "steer:b", text: "edited text" },
+    ]);
+  });
+
   it("keeps only messages that have not reached a model boundary pending", () => {
     const queued = { kind: "__user", text: "change direction", pending: true } as SessionEvent;
     const before = run([queued]);
@@ -118,16 +146,10 @@ describe("sealing a turn", () => {
     expect(notices(s)).toHaveLength(0);
   });
 
-  // The turn was interrupted while the model was still writing the arguments:
-  // nothing was dispatched, nothing ran, and no file moved. Saying each of them
-  // "reported no result" claims the opposite, and one line per abandoned call
-  // buries the reason the turn ended.
-  it("folds calls that never started into one line", () => {
+  it("silently removes calls that never started", () => {
     const s = run([partial("c1"), partial("c2"), partial("c3"), done("context canceled")]);
     expect(tools(s)).toHaveLength(0);
-    expect(notices(s)).toHaveLength(2);
-    expect(notices(s)[0]).toContain("3 个调用");
-    expect(notices(s)[1]).toBe("context canceled"); // the kernel's own words, untouched
+    expect(notices(s)).toEqual(["context canceled"]);
   });
 
   it("keeps the old wording for a call that was dispatched and died", () => {
@@ -140,12 +162,12 @@ describe("sealing a turn", () => {
   it("tells the two apart in the same batch", () => {
     const s = run([partial("c1"), full("c1"), partial("c2"), partial("c3"), done("context canceled")]);
     expect(tools(s)).toHaveLength(1);
-    expect(notices(s)[0]).toContain("2 个调用");
+    expect(notices(s)).toEqual(["context canceled"]);
   });
 
-  it("reads as one call, not as a count of one", () => {
-    const s = run([partial("c1"), done("context canceled")]);
-    expect(notices(s)[0]).toBe("还有 1 个调用没来得及开始，它没有改动任何文件");
+  it("adds no notice when an unstarted call is the only unfinished item", () => {
+    const s = run([partial("c1"), done()]);
+    expect(notices(s)).toHaveLength(0);
   });
 
   // The wire omits `partial: false`, so a fold that merely spread the full

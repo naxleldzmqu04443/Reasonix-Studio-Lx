@@ -89,7 +89,7 @@ export function RewindControl({
         </button>
         <div className="menu projmenu" role="menu" hidden={stage.at === "closed"}>
           {stage.at === "menu" &&
-            SCOPES.filter((s) => cp.files > 0 || !s.files).map((s) => (
+            SCOPES.filter((s) => cp.files > 0 || s.value !== "code").map((s) => (
               <button className="mi" role="menuitem" key={s.value} onClick={() => pick(s.value)}>
                 <span className="dot" />
                 <span className="tx">

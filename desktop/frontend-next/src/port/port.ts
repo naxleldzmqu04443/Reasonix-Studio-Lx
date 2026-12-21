@@ -84,6 +84,15 @@ export interface BrowserInput {
   height?: number;
 }
 
+export interface PendingSteer {
+  id: string;
+  intent: string;
+  state: string;
+  source?: string;
+  preview: string;
+  blockReason?: string;
+}
+
 export interface AgentPort {
   providerSetup(): Promise<ProviderSetup | null>;
   saveProviderKey(apiKey: string): Promise<void>;
@@ -302,6 +311,10 @@ export interface AgentPort {
   // /submit 409s once a turn holds the session. Mid-turn input is durable and
   // goes through the inbox, which prioritizes it after the current model response and before unstarted tools.
   steer(text: string): Promise<void>;
+  inbox?(): Promise<{ items?: PendingSteer[] }>;
+  withdrawInboxSteer?(id: string): Promise<string>;
+  sendInboxSteerNow?(id: string): Promise<void>;
+  sendInboxSteersNow?(ids: string[]): Promise<void>;
   cancel(): Promise<void>;
   continueResponse(): Promise<void>;
   approve(id: string, verdict: ApprovalVerdict): Promise<void>;

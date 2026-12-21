@@ -39,7 +39,7 @@ interface ImageQuoteContextValue {
 const ImageQuoteContext = createContext<ImageQuoteContextValue | null>(null);
 const previewCache = new WeakMap<AgentPort, Map<string, Promise<string>>>();
 
-function previewData(port: AgentPort, path: string) {
+export function previewData(port: AgentPort, path: string) {
   let cache = previewCache.get(port);
   if (!cache) {
     cache = new Map();
@@ -62,10 +62,10 @@ export function useImageQuoteInbox() {
   return useContext(ImageQuoteContext);
 }
 
-function useImageOccurrence(path: string, key: string, preferred?: number) {
+function useImageOccurrence(path: string, key: string, preferred?: number, enabled = true) {
   const quotes = useContext(ImageQuoteContext);
   const held = useRef(0);
-  if (!held.current && quotes) held.current = quotes.register(path, key, preferred);
+  if (enabled && !held.current && quotes) held.current = quotes.register(path, key, preferred);
   return held.current;
 }
 
@@ -333,12 +333,12 @@ function ImagePreviewWindow({
   );
 }
 
-export function ImageThumbnail({ path, occurrenceKey, name, imageIndex }: { path: string; occurrenceKey?: string; name?: string; imageIndex?: number }) {
+export function ImageThumbnail({ path, occurrenceKey, name, imageIndex, previewOnly = false }: { path: string; occurrenceKey?: string; name?: string; imageIndex?: number; previewOnly?: boolean }) {
   const open = useImagePreview();
   const port = useContext(ThumbnailPortContext);
   const [src, setSrc] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const occurrence = useImageOccurrence(path, occurrenceKey || `user:${path}`, imageIndex);
+  const occurrence = useImageOccurrence(path, occurrenceKey || `user:${path}`, imageIndex, !previewOnly);
   useEffect(() => {
     if (!port) return;
     let live = true;
@@ -350,8 +350,9 @@ export function ImageThumbnail({ path, occurrenceKey, name, imageIndex }: { path
     <>
       <button
         className="image-thumb"
+        type="button"
         onClick={() => open?.({ path })}
-		onContextMenu={(event) => {
+		onContextMenu={previewOnly ? undefined : (event) => {
 		  event.preventDefault();
 		  setMenu(contextMenuAt(event));
         }}

@@ -629,6 +629,7 @@ func New(opts Options) *Controller {
 		approval:                          newApprovalManager(opts.Policy, ToolApprovalAsk, opts.ApprovalTimeout),
 	}
 	c.schedule = newScheduleManager(opts.BuiltinTimerEnabled, c.deliverSchedule)
+	c.schedule.jobWatch.manager = c.jobs
 	// Session-private temporary directory: reuse a shared Manager on hot
 	// rebuild, otherwise create one. Retain so ReleaseResources/Close drop the
 	// owner reference without racing a replacement Controller.
@@ -3204,7 +3205,7 @@ func (c *Controller) CheckpointFileState(path string) (checkpoint.FileState, boo
 }
 
 func (c *Controller) CheckpointTurnsByMessageIndex() map[int]int {
-	return c.checkpoints.turnsByMessageIndex()
+	return c.checkpoints.turnsByMessageIndex(c.History())
 }
 
 // rewindFail emits the error as a Warn notice (so a frontend that swallows the
@@ -3218,7 +3219,7 @@ func (c *Controller) rewindFail(err error) error {
 // Rewind is implemented in rewind.go (transactional conversation+file restore).
 
 func (c *Controller) CheckpointHasBoundary(turn int) bool {
-	boundary, ok := c.checkpoints.boundary(turn)
+	boundary, ok := c.checkpointBoundary(turn)
 	if !ok {
 		return false
 	}
@@ -3426,7 +3427,7 @@ func (c *Controller) summarizeAt(ctx context.Context, turn int, from bool) error
 		return c.rewindFail(err)
 	}
 	defer c.endRotation()
-	boundary, hasBound := c.checkpoints.boundary(turn)
+	boundary, hasBound := c.checkpointBoundary(turn)
 	if !hasBound {
 		return c.rewindFail(fmt.Errorf("summarize unavailable for turn %d (resumed session)", turn))
 	}
@@ -4173,6 +4174,24 @@ func (c *Controller) stripTurnMessagesAfter(idx int) {
 	if len(msgs) <= idx {
 		return
 	}
+	idx = max(idx, 0)
+	// A synthetic turn can acquire real user guidance mid-run. Retain its
+	// context and completed pairs when dropping the partial response.
+	for _, message := range msgs[idx:] {
+		if message.SteerCheckpoint == nil || message.Role != provider.RoleUser {
+			continue
+		}
+		if _, ok := agent.UserSteerText(message.Content); !ok {
+			continue
+		}
+		end := idx
+		if _, steer := agent.SteerText(msgs[idx].Content); msgs[idx].Role == provider.RoleUser && !steer {
+			end++
+		}
+		next := append([]provider.Message{}, msgs[:end]...)
+		c.preserveInterruptedTail(next, msgs, end, false)
+		return
+	}
 	c.replaceSessionAfterCancel(msgs[:idx])
 }
 
@@ -4247,6 +4266,10 @@ func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx in
 	if !keptUser && len(msgs) <= idx {
 		return
 	}
+	c.preserveInterruptedTail(next, msgs, userEnd, forceResumable)
+}
+
+func (c *Controller) preserveInterruptedTail(next, msgs []provider.Message, userEnd int, forceResumable bool) {
 	recovery := &provider.InterruptedTurnRecovery{Pending: true, Resumable: forceResumable}
 	localIndexes := make([]int, 0, 1)
 	for i := userEnd; i < len(msgs); {
@@ -4278,6 +4301,13 @@ func (c *Controller) stripCancelledVisibleTurnMessagesAfterWithFallbackAt(idx in
 			next = append(next, m)
 			i++
 			continue
+		}
+		if m.Role == provider.RoleUser {
+			if _, steer := agent.UserSteerText(m.Content); steer {
+				next = append(next, m)
+				i++
+				continue
+			}
 		}
 		if end, ok := completeToolTurnEnd(msgs, i); ok {
 			next = append(next, msgs[i:end]...)
@@ -4626,9 +4656,8 @@ func (c *Controller) History() []provider.Message {
 	return c.executor.Session().Snapshot() // copy — a turn may be appending concurrently
 }
 
-// SessionWorkDurationMs is the cumulative foreground work recorded in this
-// conversation. Running includes the finishing window and approval waits, so
-// the value advances until TurnDone has actually been delivered.
+// SessionWorkDurationMs totals foreground work and idle intervals with an
+// active timer or background job.
 func (c *Controller) SessionWorkDurationMs() int64 {
 	if c == nil || c.executor == nil {
 		return 0

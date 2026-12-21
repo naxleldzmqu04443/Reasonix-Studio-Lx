@@ -1810,6 +1810,43 @@
   .shot button:focus-visible, .intake:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
   .shots .warn { font: var(--w-reg) var(--font-small) var(--ui); color: var(--accent) }
 
+  .pane-composer { position: relative; flex: none }
+  .pending-steers {
+    width: min(100% - 36px, calc(var(--doc) - 36px)); margin: 0 auto 4px;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised);
+    font: var(--w-reg) var(--font-small-plus) var(--ui);
+  }
+  .pending-steers header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; color: var(--muted) }
+  .pending-steers header b { margin-inline-start: 4px }
+  .pending-steers .pending-steer-send-all {
+    padding: 3px 10px; border: 1px solid transparent; border-radius: var(--r-pill);
+    background: #2359c9; color: #fff; font: inherit; white-space: nowrap; cursor: pointer;
+  }
+  .pending-steers .pending-steer-send-all:hover:enabled { background: #2865e0 }
+  .pending-steers .pending-steer-send-all:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+  .pending-steers .pending-steer-send-all:disabled { opacity: .48; cursor: default }
+  .pending-steers-list {
+    list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain;
+    max-height: min(21vh, 148px);
+  }
+  .pending-steers-list li {
+    display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px;
+    border-top: 1px solid var(--hair);
+  }
+  .pending-steer-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .pending-steer-status { color: var(--muted); font-size: var(--font-small); white-space: nowrap }
+  .pending-steers .pending-steer-action {
+    flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
+    border: 1px solid var(--border); border-radius: 50%; background: var(--overlay); color: var(--text); cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .pending-steers .pending-steer-action:hover:enabled {
+    border-color: #fff; background: #fff; color: #000;
+  }
+  .pending-steers .pending-steer-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px }
+  .pending-steers .pending-steer-action:disabled { opacity: .48; cursor: default }
+  .pending-steers .image-thumb { flex: none; width: 34px; height: 34px }
+  .pending-steers svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
   .compose {
     position: relative; flex: none; margin: 0 auto 16px;
     container-type: inline-size;
@@ -2221,7 +2258,7 @@
   [data-fold~="side"] .side, [data-fold~="side"] .sidepeek { grid-column: 1 / -1 }
   [data-fold~="side"] .side { border-top: 0 }
   [data-fold~="side"] .flow { padding-inline: 14px }
-  [data-fold~="side"] .compose { width: calc(100% - 28px) }
+  [data-fold~="side"] :is(.compose, .pending-steers) { width: calc(100% - 28px) }
   [data-fold~="side"] .chrome .goal,
   [data-fold~="side"] .chrome .crumb .sep:last-of-type { display: none }
   [data-fold~="side"] .side { border-left: 0; border-top: 1px solid var(--border); max-height: calc(40vh / var(--zoom, 1)) }

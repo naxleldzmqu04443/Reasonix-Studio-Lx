@@ -838,6 +838,7 @@ type historyMessage struct {
 	Content        string `json:"content"`
 	Reasoning      string `json:"reasoning,omitempty"`
 	CheckpointTurn *int   `json:"checkpointTurn,omitempty"`
+	Steer          bool   `json:"steer,omitempty"`
 	// Images is how many attachments the turn carried, not the attachments
 	// themselves: a turn that was only an image has no text to rebuild from,
 	// and a reader that sees zero of both drops it as host chrome.
@@ -858,8 +859,18 @@ func historyMessages(msgs []provider.Message) []historyMessage {
 func historyMessagesWithCheckpointTurns(msgs []provider.Message, turns map[int]int) []historyMessage {
 	out := make([]historyMessage, 0, len(msgs))
 	for messageIndex, m := range msgs {
-		// Steer messages are surfaced as a notice, not a user message.
 		if m.Role == provider.RoleUser {
+			if text, isSteer := agent.UserSteerText(m.Content); isSteer {
+				hm := historyMessage{Role: "user", Content: text, At: m.CreatedAt, Images: len(m.Images), Steer: true}
+				if m.RawContent != "" {
+					hm.Content = m.RawContent
+				}
+				if turn, ok := turns[messageIndex]; ok && m.SteerCheckpoint != nil && *m.SteerCheckpoint == turn {
+					hm.CheckpointTurn = &turn
+				}
+				out = append(out, hm)
+				continue
+			}
 			if steerText, isSteer := agent.SteerText(m.Content); isSteer {
 				out = append(out, historyMessage{Role: "notice", Content: "↪ " + steerText})
 				continue
@@ -1146,8 +1157,13 @@ func (s *Server) checkpoints(w http.ResponseWriter, _ *http.Request) {
 	}
 	raw := s.ctl().Checkpoints()
 	out := make([]cp, len(raw))
-	for i, c := range raw {
-		out[i] = cp{Turn: c.Turn, Prompt: c.Prompt, Files: len(c.Paths)}
+	paths := make(map[string]struct{})
+	for i := len(raw) - 1; i >= 0; i-- {
+		c := raw[i]
+		for _, path := range c.Paths {
+			paths[path] = struct{}{}
+		}
+		out[i] = cp{Turn: c.Turn, Prompt: c.Prompt, Files: len(paths)}
 	}
 	writeJSON(w, out)
 }

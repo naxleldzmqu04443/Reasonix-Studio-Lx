@@ -344,3 +344,10 @@ func IsUserAuthoredTurn(content string) bool {
 	}
 	return true
 }
+
+func IsUserAuthoredMessage(message provider.Message) bool {
+	if _, steer := SteerText(message.Content); steer {
+		return false
+	}
+	return IsUserAuthoredTurn(UserMessageText(message))
+}

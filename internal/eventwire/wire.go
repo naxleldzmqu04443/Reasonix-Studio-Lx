@@ -186,6 +186,8 @@ func ToWire(e event.Event) Event {
 		if e.Err != nil {
 			w.Err = e.Err.Error()
 		}
+	case event.Steer:
+		w.CheckpointTurn = e.CheckpointTurn
 	case event.Retrying:
 		w.RetryAttempt = e.RetryAttempt
 		w.RetryMax = e.RetryMax

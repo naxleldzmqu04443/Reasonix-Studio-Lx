@@ -3,7 +3,7 @@
 </p>
 
 <h3 align="center">Reasonix Studio</h3>
-<p align="center">A local coding agent you can leave running · Lx maintained branch</p>
+<p align="center">A local coding agent that stays stable over long runs · Lx maintained branch</p>
 
 <p align="center">
   <a href="./README.md">简体中文</a>
@@ -19,49 +19,50 @@
 <br/>
 
 > [!NOTE]
-> The upstream [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) has been archived. This is not a successor — it is one person's copy, kept in the shape that suited them.
+> The upstream [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) has been archived. This project is not a successor — just my personal copy, kept in the shape that suited me.
 
 ## About this branch
 
 This project is built on [esengine/DeepSeek-Reasonix](https://github.com/esengine/DeepSeek-Reasonix) at `studio-v2.4.0`.
 
-I have been using it myself the whole time and stopped following upstream features long ago. Half a year with Reasonix: from the earliest releases through Reasonix Studio, and then I simply stayed on Studio. Seeing upstream archived was a strange feeling, so I tidied up the version I had been running and put it out.
+I have been running this branch myself the whole time, and stopped following upstream features long ago. Half a year with Reasonix: from the earliest releases through Reasonix Studio, and then I stayed on Studio. When upstream was archived, I tidied up the version I had been running and put it out.
 
-## What this version changes
+## What this branch changes
 
 On top of `studio-v2.4.0`:
 
 | Area | What it does |
 | --- | --- |
-| **Images** | Send images; the model can also call `view_image` to inspect local files, and shows images inline when the model supports it |
+| **Images** | Send images; the model can also call `view_image` to inspect local files, and shows images inline when the model supports vision |
 | **Built-in browser** | Ported from the latest upstream baseline; uses the fixed Chromium bundled with the app so the model can open, read, operate and debug pages |
 | **Conversation export** | Export a whole conversation to Markdown, to a location you pick |
 | **Built-in prompt** | Ships an optimized built-in prompt, switchable back to the original at any time |
 | **Compaction** | Both the compaction threshold and the compaction reasoning effort are configurable, so a long context stops running up the bill |
 | **Built-in timers** | The model can create, inspect and stop reminders inside a conversation |
+| **Steering** | Queued messages can be sent immediately to interrupt the current operation, edited, or sent in one batch |
 
-### Things worth knowing
+### Notes
 
 - **Compaction threshold** is the share of the context window that triggers compaction — range `0.10–0.90`, default `0.28`. Lower means earlier compaction and lower cost, but less history kept.
-- **Compaction reasoning effort** applies to compaction only. Replies keep whatever effort you normally set.
-- **Built-in prompt** and **send timestamps**: switching either mid-session **invalidates that session's prefix cache** — start a new conversation if you want to change them.
-- **Built-in browser** off means browser tools are not sent to the model. It uses the Chromium bundled with the app and never touches your system browser.
+- **Compaction reasoning effort** is set per model and applies to compaction only. Replies keep whatever effort you normally set.
+- **Optimize built-in prompt**, **Send message times** and **Allow AI to show images** — switching any of these mid-session **invalidates that session's prefix cache**; start a new conversation to change them.
+- **Built-in browser** off means browser tools are not sent to the model. It uses the Chromium bundled with the app and never touches the system browser.
 - **Allow invalid HTTPS certificates** only applies to newly created isolated browser contexts; certificates are still verified by default.
 - **Built-in timers** off only pauses creation and delivery — existing timers are kept.
 
-All of these live under **Settings → Custom**. Nothing here is a redesign; it is simply what I need day to day. If it does not fit how you work, switching to something else is entirely fine — this is published for the people who want it.
+Except for compaction reasoning effort, all of these live under **Settings → Custom**. Nothing here is a redesign; it is simply what I need day to day. If it does not fit how you work, switching to something else is entirely fine — this is published for the people who want it.
 
-## Why not build on the final upstream release
+## Why not follow upstream
 
-Because the worst part of using Reasonix was the release cadence: frequent updates that did not always weigh stability, shipping a pile of new problems each time (some features felt like they went out before anyone had used them for two days). Features that worked fine in one release were deleted or reworked in the next, while the things newly added were often things I never needed.
+The worst part of using Reasonix was the release cadence: updates that did not always weigh stability, shipping a pile of new problems each time (some features seemed to ship before anyone had used them for two days). Features that worked fine in one release were deleted or reworked in the next, while the things newly added were often things I never needed.
 
-So around `2.4.0` I pulled the code and started maintaining it myself, and I have been improving it ever since. To stay stable, **this version will not be re-ported onto the latest upstream code**; I only port features I actually find useful.
+So around `2.4.0` I pulled the code and started maintaining it myself, and I have been improving it ever since. To stay stable, **this branch will not be re-ported onto the latest upstream code**; I only port features I actually find useful.
 
-The trade-off is direct: SSH — genuinely useful — is still unsupported. If I need it, I will implement remote access in a different way.
+The trade-off is direct: SSH, genuinely useful, is still unsupported. If I need it, I will implement remote access in a different way.
 
 ## Install
 
-Desktop only (Reasonix Studio), with two ways to get it.
+Desktop builds only, two ways to get it.
 
 ### Option 1: Download a build
 
@@ -77,7 +78,7 @@ Grab the package for your platform from [Releases](https://github.com/naxleldzmq
 
 ### Option 2: Build from source
 
-Requires **Go 1.25+**, **Node 20+** and **pnpm 10**.
+Requires **Go 1.25+**, **Node 20+** and **pnpm 10+**.
 
 ```sh
 git clone https://github.com/naxleldzmqu04443/ReasonixStudio-Lx.git
@@ -87,7 +88,7 @@ cd ReasonixStudio-Lx
 pnpm --dir desktop/frontend-next install
 pnpm --dir desktop/frontend-next build
 
-# Go backend (swap win-x64 for your target: win-x64 / linux-x64 / mac-arm64 / mac-x64)
+# Go backend (Windows x64 shown; other targets need the directory, GOOS/GOARCH and output name changed too)
 mkdir -p desktop/electron/bin/win-x64
 (cd desktop && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags desktop -ldflags "-s -w" \
   -o electron/bin/win-x64/reasonix-electron-host.exe ./electron-host)
@@ -105,7 +106,7 @@ Artifacts land in `desktop/electron/dist/`.
 2. Configure a provider and a model in the app
 3. Start a conversation
 
-Most switches live under **Settings → Custom**: image input, letting the model show images, built-in browser, built-in timers, completion notifications, compaction threshold, reasoning effort and so on.
+Most switches live under **Settings → Custom**: image input, letting the model show images, built-in browser, built-in timers, completion notifications, compaction threshold and so on.
 
 ## Documentation
 
@@ -123,4 +124,4 @@ Most upstream docs still apply:
 
 ## License
 
-MIT — see [LICENSE](./LICENSE)
+MIT, see [LICENSE](./LICENSE)

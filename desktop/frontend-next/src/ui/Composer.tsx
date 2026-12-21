@@ -8,7 +8,8 @@ import { useIme } from "./ime";
 import { countLines, pasteIsLong, planTone, planVerb } from "./intake";
 import { useIntake } from "./useIntake";
 import type { Dropped } from "./filedrop";
-import { useImagePreview, useImageQuoteInbox } from "./ImagePreview";
+import { previewData, useImagePreview, useImageQuoteInbox } from "./ImagePreview";
+import { splitQueuedSteerAttachments } from "./queued_steer_attachments";
 
 // 从紧到松排，和闸门环的缺口一个方向。「不打扰」在内核是 permission.Deny：
 // 它比「询问」更严，不是更松 —— 排在询问前面才不会被读反。
@@ -49,6 +50,7 @@ interface Props {
   canContinueResponse: boolean;
   resized: boolean;
   imageInputEnabled: boolean;
+  refill: { id: string; text: string } | null;
   // Only the empty/non-empty edge matters to the workspace indicator. Keeping
   // that edge here avoids lifting every keystroke into the whole app.
   onDraft: (hasText: boolean) => void;
@@ -63,7 +65,7 @@ interface Props {
 // already saved; a long paste is the text itself, held out of the box so eight
 // hundred lines of log do not become the composer.
 type Chip =
-  | { k: "image"; id: string; a: Attachment; url?: string }
+  | { k: "image"; id: string; a: Attachment; url?: string; serialized?: string }
   | { k: "paste"; id: string; body: string; lines: number; name?: string };
 
 // Two screenshots pasted in a row are one filename apart, which is the one
@@ -93,12 +95,13 @@ function releaseChip(c: Chip) {
 let chipSeq = 0;
 const chipId = () => `c${++chipSeq}`;
 
-export function Composer({ port, status, running, canContinueResponse, resized, imageInputEnabled, onDraft, onSubmit, onChanged, onError }: Props) {
+export function Composer({ port, status, running, canContinueResponse, resized, imageInputEnabled, refill, onDraft, onSubmit, onChanged, onError }: Props) {
   const [text, setText] = useState("");
   // The caret decides which token is being completed, so it is state here
   // rather than something read off the element when a menu happens to open.
   const [caret, setCaret] = useState(0);
   const [shots, setShots] = useState<Chip[]>([]);
+  const appliedRefill = useRef("");
   const quoteInbox = useImageQuoteInbox();
   const openPreview = useImagePreview();
   const picker = useRef<HTMLInputElement>(null);
@@ -108,13 +111,14 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
   // Set only when a completion moved the caret: the browser puts it at the end
   // of a programmatic value, which is wrong for anything accepted mid-line.
   const pending = useRef<number | null>(null);
+  const refillSelection = useRef<{ text: string; caret: number } | null>(null);
 
   useEffect(() => {
     port.models().then(setModels).catch(() => setModels([]));
   }, [port]);
 
-  const hasDraft = text.trim().length > 0;
-  const resume = !running && canContinueResponse && !hasDraft && shots.length === 0;
+  const hasDraft = text.trim().length > 0 || shots.length > 0;
+  const resume = !running && canContinueResponse && !hasDraft;
   const resuming = useRef(false);
   const continueResponse = async () => {
     if (resuming.current) return;
@@ -135,7 +139,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
   useEffect(() => {
     if (imageInputEnabled) return;
     setShots((prev) => {
-      const kept = prev.filter((c) => c.k !== "image" || c.a.image === false);
+      const kept = prev.filter((c) => c.k !== "image" || c.a.image === false || !!c.serialized);
       prev.filter((c) => !kept.includes(c)).forEach(releaseChip);
       return kept;
     });
@@ -175,8 +179,37 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
   const ime = useIme();
 
   useLayoutEffect(() => {
+    if (!refill || appliedRefill.current === refill.id) return;
+    appliedRefill.current = refill.id;
+    const restored = splitQueuedSteerAttachments(refill.text);
+    const next = [restored.text, text].filter(Boolean).join("\n\n");
+    const chips = restored.attachments.map(({ attachment, serialized }) => ({
+      k: "image" as const, id: chipId(), a: attachment, serialized,
+    }));
+    setText(next);
+    setShots((items) => [...chips, ...items]);
+    const at = restored.text.length || (box.current?.selectionStart ?? caretRef.current);
+    setCaret(at);
+    caretRef.current = at;
+    pending.current = null;
+    refillSelection.current = { text: next, caret: at };
+    box.current?.focus();
+    for (const chip of chips) {
+      if (!chip.a.image) continue;
+      void previewData(port, chip.a.path).then((url) => {
+        setShots((items) => items.map((item) => item.id === chip.id ? { ...chip, url } : item));
+      }).catch(() => {});
+    }
+  }, [port, refill, text]);
+
+  useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const refill = refillSelection.current;
+    if (refill?.text === text) {
+      el.setSelectionRange(refill.caret, refill.caret);
+      refillSelection.current = null;
+    }
     if (pending.current !== null) {
       el.setSelectionRange(pending.current, pending.current);
       pending.current = null;
@@ -197,7 +230,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
     const line = parseFloat(getComputedStyle(el).lineHeight) || 22;
     el.style.height = "auto";
     el.style.height = `${Math.max(line, el.scrollHeight)}px`;
-  }, [text, resized]);
+  }, [text, resized, refill]);
 
   // Attachments ride into the turn as path references, exactly as they do from
   // the CLI — the host saved the bytes, the turn parser resolves the token. A
@@ -208,6 +241,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
     if (!v && shots.length === 0) return;
     const refs = shots.flatMap((c) => {
       if (c.k !== "image") return [];
+      if (c.serialized) return [c.serialized];
       const a = c.a;
       if (!a.imageId || !a.imageIndex) return [a.ref];
       const name = (a.name || a.path.split(/[\\/]/).pop() || "image").replace(/["<>]/g, "_");
@@ -224,7 +258,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
     void onSubmit(line).then((sent) => {
       // The chips are gone with their object URLs, but line still carries their
       // refs as text — putting it back returns everything the turn was made of.
-      if (!sent) type(line, line.length);
+      if (!sent) setText((current) => [line, current].filter(Boolean).join("\n\n"));
     });
   };
 

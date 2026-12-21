@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"reasonix/internal/event"
 	"reasonix/internal/provider"
@@ -32,6 +33,11 @@ func (a *Agent) handleSamplingError(
 	result, last streamedTurn,
 	billable *provider.Usage,
 ) (retry bool, terminal streamedTurn) {
+	if errors.Is(context.Cause(ctx), errSteerInterrupted) {
+		streamSink.Discard()
+		a.emitStreamAttempt(attemptID, event.StreamAttemptDiscard, attempt, "user guidance", result.err)
+		return false, last
+	}
 	if provider.IsStreamInterrupted(result.err) && attempt < maxSamplingAttempts {
 		streamSink.Discard()
 		reason := provider.StreamInterruptReason(result.err)

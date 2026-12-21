@@ -4,7 +4,7 @@ import type { Ask, Approval, Compaction, ExtensionSurface, Guardian, Receipt, To
 import type { Sample } from "../port/tokens";
 
 export type Item =
-  | { t: "user"; id: string; text: string; pending?: boolean; at?: number; checkpointTurn?: number }
+  | { t: "user"; id: string; text: string; pending?: boolean; at?: number; checkpointTurn?: number | null; steer?: boolean }
   | { t: "say"; id: string; text: string; reasoning?: string; done: boolean; thoughtMs?: number }
   | { t: "tool"; id: string; tool: Tool; running: boolean; children: Tool[] }
   | { t: "reads"; id: string; tools: Tool[] }
@@ -82,6 +82,7 @@ export interface SessionState {
   metrics: Metrics;
   waiting: Waiting;
   running: boolean;
+  turnUserId?: string;
   canContinueResponse: boolean;
   doing: string;
   steerQueue: string[];

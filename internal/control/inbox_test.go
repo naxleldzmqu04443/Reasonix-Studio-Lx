@@ -178,6 +178,93 @@ func (p *inboxSteerProvider) Stream(ctx context.Context, req provider.Request) (
 	return ch, nil
 }
 
+func TestSendInboxSteersNowDeliversOneOrderedBatch(t *testing.T) {
+	dir := t.TempDir()
+	writeVisionTestConfig(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "steer.png"), mustBase64(t, tinyPNG), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prov := &inboxSteerProvider{started: make(chan struct{}), release: make(chan struct{})}
+	exec := agent.New(prov, tool.NewRegistry(), agent.NewSession("sys"), agent.Options{}, event.Discard)
+	sink, done, _ := collectSink()
+	c := New(Options{
+		Runner: exec, Executor: exec, Sink: sink, SessionDir: dir,
+		SessionPath: filepath.Join(dir, "s.jsonl"), WorkspaceRoot: dir, ModelRef: "custom/vision-pro",
+	})
+	defer c.autosaveWG.Wait()
+	defer close(prov.release)
+	c.Submit("initial turn")
+	select {
+	case <-prov.started:
+	case <-time.After(time.Second):
+		t.Fatal("initial provider request did not start")
+	}
+
+	enqueue := func(text string) string {
+		t.Helper()
+		rec, err := c.EnqueueInbox(InboxRequest{Intent: sessioninbox.IntentSteer, Source: "http", Submit: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec.ItemID
+	}
+	first := enqueue("first correction @steer.png")
+	second := enqueue("second correction")
+	withdrawn := enqueue("withdrawn correction")
+	if _, err := c.WithdrawInboxSteer(withdrawn); err != nil {
+		t.Fatal(err)
+	}
+	if rec, err := c.TrySteerInboxItem(second); err != nil || rec.Disposition != sessioninbox.DispositionSteerAccepted {
+		t.Fatalf("single steer admission = %+v, %v", rec, err)
+	}
+	if err := c.SendInboxSteersNow([]string{second, withdrawn, first, second}); err != nil {
+		t.Fatal(err)
+	}
+	waitForDoneWithin(t, done, 10*time.Second)
+
+	if len(prov.requests) != 2 {
+		t.Fatalf("provider requests = %d, want original plus one batch", len(prov.requests))
+	}
+	var got []string
+	for _, message := range prov.requests[1].Messages {
+		switch {
+		case strings.Contains(message.Content, "first correction") && len(message.Images) == 1:
+			got = append(got, "first")
+		case strings.Contains(message.Content, "second correction"):
+			got = append(got, "second")
+		case strings.Contains(message.Content, "withdrawn correction"):
+			t.Fatal("withdrawn steer was delivered")
+		}
+	}
+	if strings.Join(got, ",") != "first,second" {
+		t.Fatalf("batch guidance = %v, want first with image followed by second", got)
+	}
+	if items := c.InboxSnapshot().Items; len(items) != 0 {
+		t.Fatalf("items remain after batch delivery: %+v", items)
+	}
+	if cps := c.Checkpoints(); len(cps) != 3 || cps[1].Prompt != "first correction @steer.png" || cps[2].Prompt != "second correction" {
+		t.Fatalf("batch checkpoints = %+v", cps)
+	}
+	wantTurn := 1
+	for index, message := range c.History() {
+		if message.SteerCheckpoint == nil {
+			continue
+		}
+		if *message.SteerCheckpoint != wantTurn || c.CheckpointTurnsByMessageIndex()[index] != wantTurn {
+			t.Fatalf("steer checkpoint at %d = %v, want %d", index, message.SteerCheckpoint, wantTurn)
+		}
+		wantTurn++
+	}
+	if wantTurn != 3 {
+		t.Fatalf("checkpoint anchors found = %d, want two", wantTurn-1)
+	}
+	for _, message := range prov.requests[1].Messages {
+		if message.SteerCheckpoint != nil {
+			t.Fatal("local checkpoint leaked to provider")
+		}
+	}
+}
+
 func TestTrySteerWithImageIgnoresPausedInboxDuringActiveTurn(t *testing.T) {
 	dir := t.TempDir()
 	workspace := filepath.Join(dir, "workspace")

@@ -73,6 +73,7 @@ type Checkpoint struct {
 	Time               time.Time      `json:"time"`
 	Prompt             string         `json:"prompt"`
 	MsgIndex           int            `json:"msgIndex"`
+	Steer              bool           `json:"steer,omitempty"`
 	SessionID          string         `json:"sessionId,omitempty"`
 	Files              []FileSnap     `json:"files"`
 	Coverage           Coverage       `json:"coverage,omitempty"`
@@ -323,6 +324,14 @@ func (s *Store) load() {
 // Begin opens a checkpoint for a new user turn, finalizing the previous one. The
 // prompt labels it in the picker; msgIndex is the conversation-rewind boundary.
 func (s *Store) Begin(turn int, prompt string, msgIndex int) {
+	s.begin(turn, prompt, msgIndex, false)
+}
+
+func (s *Store) BeginSteer(turn int, prompt string, msgIndex int) {
+	s.begin(turn, prompt, msgIndex, true)
+}
+
+func (s *Store) begin(turn int, prompt string, msgIndex int, steer bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cur != nil {
@@ -335,6 +344,7 @@ func (s *Store) Begin(turn int, prompt string, msgIndex int) {
 		Time:          time.Now(),
 		Prompt:        prompt,
 		MsgIndex:      msgIndex,
+		Steer:         steer,
 		SessionID:     s.sessionID,
 		Coverage:      CoverageNone,
 	}
@@ -348,14 +358,28 @@ func (s *Store) Begin(turn int, prompt string, msgIndex int) {
 // the controller can rebuild its conversation-rewind boundaries after loading a
 // resumed session's checkpoints from disk.
 func (s *Store) Bounds() map[int]int {
+	bounds := s.RewindBoundaries()
+	out := make(map[int]int, len(bounds))
+	for turn, boundary := range bounds {
+		out[turn] = boundary.Index
+	}
+	return out
+}
+
+type RewindBoundary struct {
+	Index int
+	Steer bool
+}
+
+func (s *Store) RewindBoundaries() map[int]RewindBoundary {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := make(map[int]int, len(s.done))
+	m := make(map[int]RewindBoundary, len(s.done))
 	for _, c := range s.done {
-		m[c.Turn] = c.MsgIndex
+		m[c.Turn] = RewindBoundary{Index: c.MsgIndex, Steer: c.Steer}
 	}
 	if s.cur != nil {
-		m[s.cur.Turn] = s.cur.MsgIndex
+		m[s.cur.Turn] = RewindBoundary{Index: s.cur.MsgIndex, Steer: s.cur.Steer}
 	}
 	return m
 }

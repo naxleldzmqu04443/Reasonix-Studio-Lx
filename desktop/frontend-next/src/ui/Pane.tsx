@@ -3,7 +3,7 @@ import { money } from "../i18n/format";
 import { reason } from "../i18n/kernel";
 import { t } from "../i18n";
 import { createPortal } from "react-dom";
-import type { AgentPort, ApprovalVerdict, Checkpoint, ContextBreakdown, JobEntry, McpEntry, RewindScope, SessionStatus, WorkspaceChanges } from "../port/port";
+import type { AgentPort, ApprovalVerdict, Checkpoint, ContextBreakdown, JobEntry, McpEntry, PendingSteer, RewindScope, SessionStatus, WorkspaceChanges } from "../port/port";
 import type { RuntimeView } from "../port/hub";
 import { fromHistory, initialState, localId, quoteAmount, reduce } from "../state/session";
 import { pairCheckpoints } from "../state/checkpoints";
@@ -20,6 +20,7 @@ import { useMarker } from "./marker";
 import { tokensPerSecond } from "../port/tokens";
 import { ImagePreviewProvider } from "./ImagePreview";
 import { clampComposerHeight, composerMaxHeight } from "./composer_size";
+import { PendingSteers } from "./PendingSteers";
 
 // PaneReport is what the window's own chrome needs from whichever pane has
 // focus: everything else about a session stays inside the pane that owns it.
@@ -89,7 +90,34 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   const [tree, setTree] = useState<WorkspaceChanges | null>(null);
   const [ctx, setCtx] = useState<ContextBreakdown | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const checkpointRequest = useRef(0);
+  const refreshCheckpoints = useCallback(() => {
+    const request = ++checkpointRequest.current;
+    return port.checkpoints().then((next) => {
+      if (request === checkpointRequest.current) setCheckpoints(next);
+    }).catch(() => {});
+  }, [port]);
   const [slots, setSlots] = useState<Record<string, string>>({});
+  const [pendingSteers, setPendingSteers] = useState<PendingSteer[]>([]);
+  const [composerRefill, setComposerRefill] = useState<{ id: string; text: string } | null>(null);
+  const steerRequest = useRef(0);
+  const finishedSteers = useRef(new Set<string>());
+  const refreshSteers = useCallback(async () => {
+    if (!port.inbox) return;
+    const request = ++steerRequest.current;
+    const snapshot = await port.inbox().catch(() => null);
+    if (!snapshot || request !== steerRequest.current) return;
+    setPendingSteers((snapshot.items ?? []).filter((item) =>
+      item.source === "http" && item.intent === "steer" &&
+      ["queued", "steer_accepted", "blocked", "uncertain"].includes(item.state) &&
+      !finishedSteers.current.has(item.id)));
+  }, [port]);
+
+  useEffect(() => {
+    finishedSteers.current.clear();
+    void refreshSteers();
+    return () => { steerRequest.current++; };
+  }, [refreshSteers]);
   const [composerHeight, setComposerHeight] = useState<number | null>(null);
   const composerResized = composerHeight !== null;
   const flow = useRef<HTMLDivElement>(null);
@@ -174,18 +202,24 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
       port.subscribe((ev) => {
         dispatch(ev);
         trajDispatch(ev);
+        if (ev.kind === "steer" && ev.itemId) {
+          finishedSteers.current.add(ev.itemId);
+          setPendingSteers((items) => items.filter((item) => item.id !== ev.itemId));
+        }
+        if (ev.kind === "turn_started" || ev.kind === "turn_done" || ev.kind === "steer") void refreshSteers();
+        if (ev.kind === "steer" && ev.checkpointTurn !== undefined) void refreshCheckpoints();
         // A server finishing its handshake changes what /mcp answers, and this
         // is the only precise signal for it — the turn boundary below is the
         // fallback for changes that arrive without an event.
         if (ev.kind === "mcp_surface_ready" || ev.kind === "extension_status") reloadMcp();
       }, rebuild),
-    [port, reloadMcp, rebuild],
+    [port, reloadMcp, rebuild, refreshSteers, refreshCheckpoints],
   );
 
   useEffect(() => {
     let alive = true;
     port.trajectory().then((evs) => alive && evs.forEach((e) => trajDispatch(e))).catch(() => {});
-    port.checkpoints().then((cps) => alive && setCheckpoints(cps)).catch(() => {});
+    void refreshCheckpoints();
     // The record and the numbers over it are two reads, not one. /status can go
     // to the network — the provider's wallet endpoint rides it — and pairing the
     // two made the conversation wait on a round trip that has nothing to do with
@@ -202,8 +236,9 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     });
     return () => {
       alive = false;
+      checkpointRequest.current++;
     };
-  }, [port]);
+  }, [port, refreshCheckpoints]);
 
   // /status is polled four times a second while a turn runs, and most of those
   // answers are word-for-word the previous one. Swapping in an equal object
@@ -238,6 +273,13 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     // Anything else is an ordinary failure and prints as itself.
     dispatch({ kind: "__error", text: reason(e) } as never);
   }, []);
+  const withdrawSteer = useCallback(async (id: string) => {
+    if (!port.withdrawInboxSteer) return;
+    const text = await port.withdrawInboxSteer(id);
+    finishedSteers.current.add(id);
+    setPendingSteers((items) => items.filter((item) => item.id !== id));
+    setComposerRefill({ id, text });
+  }, [port]);
 
   // Everything on screen belongs to one session; when the kernel moves this
   // pane to another one — a switch, a new session, a rewind — all of it has to
@@ -245,7 +287,8 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   const reloadSession = useCallback(() => {
     trajDispatch({ kind: "__clear" } as never);
     port.trajectory().then((evs) => evs.forEach((e) => trajDispatch(e))).catch(() => {});
-    port.checkpoints().then(setCheckpoints).catch(() => setCheckpoints([]));
+    setCheckpoints([]);
+    void refreshCheckpoints();
     // Two reads, the same way the first mount takes them: the record does not
     // wait behind the numbers over it.
     port.history().then((msgs) => {
@@ -257,7 +300,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
       dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, cost: quoteAmount(st.sessionCostQuote) } as never);
     });
     onSessionChanged();
-  }, [port, applyStatus, onSessionChanged]);
+  }, [port, applyStatus, onSessionChanged, refreshCheckpoints]);
 
   // A rewind rewrites the transcript and the files under it, so the whole
   // session is re-read rather than patched — the same treatment a session
@@ -308,9 +351,9 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   useEffect(() => {
     reloadMcp();
     // A finished turn is exactly when the kernel has one more checkpoint.
-    port.checkpoints().then(setCheckpoints).catch(() => {});
+    void refreshCheckpoints();
     port.changes().then(setTree).catch(() => setTree(null));
-  }, [reloadMcp, port, status?.sessionPath, s.running]);
+  }, [reloadMcp, port, status?.sessionPath, s.running, refreshCheckpoints]);
 
   // One turn can be dozens of model round trips — the session this was measured
   // on ran thirty, from 9k tokens to 57k. Reading the gauge only at the turn
@@ -338,13 +381,11 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     onSessionChanged();
   }, [status?.sessionPath, s.running, onSessionChanged]);
 
-  // /status is the source for background jobs, timers, and settings the run
-  // does not echo. A timer keeps the session active after the model turn ends,
-  // so it polls at one-second resolution without keeping the token-rate meter
-  // alive; a foreground turn retains the faster quarter-second cadence.
+  const timerActive = status?.timerActive === true;
+  const backgroundActive = status?.jobs?.some((job) => job.status === "running") === true;
+
   useEffect(() => {
-    const timerActive = status?.timerActive === true;
-    if (!s.running && !timerActive) {
+    if (!s.running && !timerActive && !backgroundActive) {
       if (startedAt.current) refreshStatus();
       startedAt.current = 0;
       setTps(0);
@@ -364,7 +405,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     };
     const clock = setInterval(poll, s.running ? 250 : 1000);
     return () => clearInterval(clock);
-  }, [s.running, status?.timerActive, refreshStatus]);
+  }, [s.running, timerActive, backgroundActive, refreshStatus]);
 
   useEffect(() => {
     void port.surfaceSlots().then(setSlots).catch(() => setSlots({}));
@@ -402,20 +443,27 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     async (text: string) => {
       const steering = s.running;
       const id = localId();
-      dispatch({ kind: "__user", text, pending: steering, id, at: Date.now() } as never);
-      trajDispatch({ kind: "__user", text });
+      const useInbox = steering && !!port.inbox;
+      if (!useInbox) {
+        dispatch({ kind: "__user", text, pending: steering, id, at: Date.now() } as never);
+        trajDispatch({ kind: "__user", text });
+      }
       try {
-        if (steering) await port.steer(text);
+        if (steering) {
+          await port.steer(text);
+          if (useInbox) await refreshSteers();
+        }
         else await port.submit(text).then(refreshStatus);
         onSent();
         return true;
       } catch (e) {
-        dispatch({ kind: "__unsent", id } as never);
+        if (!useInbox) dispatch({ kind: "__unsent", id } as never);
+        else void refreshSteers();
         fail(e);
         return false;
       }
     },
-    [port, s.running, refreshStatus, fail, onSent],
+    [port, s.running, refreshStatus, refreshSteers, fail, onSent],
   );
 
   // Transcript rows are memoised on their item; a callback rebuilt every render
@@ -473,15 +521,14 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // A turn blocked on you is not a turn in motion: the glow says "it is moving"
   // and has to go out, and the action slot goes back to send so you can talk.
   const blocked = s.doing === "等你批准" || s.doing === "等你决定";
-  const timerActive = status?.timerActive === true;
   const run = blocked ? "halt" : s.running ? "running" : s.items.length ? (s.doing === "已完成" ? "done" : "halt") : "idle";
   const cost = money(s.metrics.cost, s.metrics.currency);
 
   // The chrome reads the focused pane. Reporting from an effect keeps it out of
   // render, where it would set state on the parent mid-paint.
   useEffect(() => {
-    onReport(rt.id, { status, title, steer: counts.steer, run, live: s.running || blocked || timerActive, cost });
-  }, [rt.id, onReport, status, title, counts.steer, run, s.running, blocked, timerActive, cost]);
+    onReport(rt.id, { status, title, steer: counts.steer + pendingSteers.length, run, live: s.running || blocked || timerActive, cost });
+  }, [rt.id, onReport, status, title, counts.steer, pendingSteers.length, run, s.running, blocked, timerActive, cost]);
 
   return (
     <ImagePreviewProvider port={port} active={visible} imageInputEnabled={imageInputEnabled} imageIndexFloor={imageIndexFloor}>
@@ -544,6 +591,11 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         {tab === "traj" && <Trajectory rows={traj.rows} onSave={(n, c) => port.saveText(n, c)} />}
       </div>
 
+      <div className="pane-composer">
+      <button className="jump" hidden={pinned || tab !== "flow"} onClick={toLatest}>
+        {t("↓ 回到最新")}
+      </button>
+      <PendingSteers items={pendingSteers} port={port} refresh={refreshSteers} onError={fail} onWithdraw={withdrawSteer} />
       <div
         className="compose"
         ref={composer}
@@ -560,9 +612,6 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
           aria-valuenow={Math.round(composerHeight ?? composerNaturalHeight.current)}
           onPointerDown={beginComposerResize}
         />
-        <button className="jump" hidden={pinned || tab !== "flow"} onClick={toLatest}>
-          {t("↓ 回到最新")}
-        </button>
         <span className="glowring" aria-hidden="true">
           <i />
         </span>
@@ -590,6 +639,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
           canContinueResponse={!s.running && !blocked && s.canContinueResponse}
           resized={composerResized}
           imageInputEnabled={imageInputEnabled}
+          refill={composerRefill}
           onDraft={reportDraft}
           onSubmit={submit}
           onChanged={refreshRuntimeState}
@@ -611,6 +661,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
             <button onClick={() => dispatch({ kind: "__runtime_seen", id: n.id } as never)}>{t("知道了")}</button>
           </div>
         ))}
+      </div>
       </div>
 
       {active &&

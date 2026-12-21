@@ -12,20 +12,22 @@ export function pairCheckpoints(items: Item[], checkpoints: Checkpoint[]): Map<s
   const pairs = new Map<string, Checkpoint>();
   const users = items.filter((i): i is Extract<Item, { t: "user" }> => i.t === "user");
   const byTurn = new Map(checkpoints.map((cp) => [cp.turn, cp]));
+  const exactTurns = new Set(users.flatMap((user) => typeof user.checkpointTurn === "number" ? [user.checkpointTurn] : []));
   const used = new Set<number>();
   let at = 0;
   for (const user of users) {
     // A queued steer is not a turn of its own yet, so it consumes no checkpoint.
-    if (user.pending) continue;
+    if (user.pending || user.checkpointTurn === null) continue;
     if (user.checkpointTurn !== undefined) {
       const exact = byTurn.get(user.checkpointTurn);
-      if (exact) {
+      if (exact && !used.has(exact.turn)) {
         pairs.set(user.id, exact);
         used.add(exact.turn);
       }
       continue;
     }
-    while (at < checkpoints.length && used.has(checkpoints[at].turn)) at++;
+    if (user.steer) continue;
+    while (at < checkpoints.length && (used.has(checkpoints[at].turn) || exactTurns.has(checkpoints[at].turn))) at++;
     const cp = checkpoints[at];
     if (!cp) break;
     at++;

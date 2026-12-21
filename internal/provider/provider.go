@@ -87,6 +87,7 @@ type Message struct {
 	MemoryCitations  []MemoryCitation  `json:"memoryCitations,omitempty"` // local UI metadata; provider requests ignore it
 	WorkDurationMs   int64             `json:"workDurationMs,omitempty"`  // local UI metadata; provider requests ignore it
 	CreatedAt        int64             `json:"createdAt,omitempty"`       // local UI metadata; unix milliseconds; stripped before provider requests
+	SteerCheckpoint  *int              `json:"steerCheckpoint,omitempty"` // local rewind anchor, including turn zero
 	Edited           bool              `json:"edited,omitempty"`          // local UI metadata; provider requests ignore it
 	Original         string            `json:"original,omitempty"`        // user prompt before inline edit
 	// ImageArtifactPath is a durable host-local preview path for image-producing tools.

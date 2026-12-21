@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/fileutil"
+	"reasonix/internal/jobs"
 	"reasonix/internal/store"
 	"reasonix/internal/tool"
 )
@@ -33,6 +35,7 @@ type scheduleFile struct {
 
 type scheduleActivity struct {
 	foreground         bool
+	background         bool
 	idleWorkDurationMs int64
 	idleWorkSince      time.Time
 }
@@ -52,6 +55,11 @@ type scheduleManager struct {
 	activity  scheduleActivity
 	lastErr   string
 	deliver   func(string, tool.ScheduleEntry, time.Time) error
+	jobWatch  struct {
+		sync.Mutex
+		manager *jobs.Manager
+		stop    func()
+	}
 }
 
 func newScheduleManager(enabled bool, deliver func(string, tool.ScheduleEntry, time.Time) error) *scheduleManager {
@@ -59,8 +67,27 @@ func newScheduleManager(enabled bool, deliver func(string, tool.ScheduleEntry, t
 }
 
 func (m *scheduleManager) rebind(sessionPath string) {
+	m.jobWatch.Lock()
+	defer m.jobWatch.Unlock()
+	m.stopJobWatch()
+	if m.rebindState(sessionPath) && sessionPath != "" && m.jobWatch.manager != nil {
+		m.jobWatch.stop = m.jobWatch.manager.WatchSessionActivity(agent.BranchID(sessionPath), m.setBackgroundActive)
+	}
+}
+
+func (m *scheduleManager) stopJobWatch() {
+	if m.jobWatch.stop != nil {
+		m.jobWatch.stop()
+		m.jobWatch.stop = nil
+	}
+}
+
+func (m *scheduleManager) rebindState(sessionPath string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.lifecycle.closed {
+		return false
+	}
 	m.stopTimerLocked()
 	// Settle the old conversation before changing paths. Timer waiting is part
 	// of that conversation's runtime, and must not leak into the one we load.
@@ -70,6 +97,7 @@ func (m *scheduleManager) rebind(sessionPath string) {
 	}
 	m.path = store.SessionScheduleState(sessionPath)
 	m.items = nil
+	m.activity.background = false
 	m.activity.idleWorkDurationMs = 0
 	m.activity.idleWorkSince = time.Time{}
 	m.lastErr = ""
@@ -80,9 +108,13 @@ func (m *scheduleManager) rebind(sessionPath string) {
 	}
 	m.reconcileIdleWorkLocked(time.Now())
 	m.armLocked(0)
+	return true
 }
 
 func (m *scheduleManager) close() {
+	m.jobWatch.Lock()
+	defer m.jobWatch.Unlock()
+	m.stopJobWatch()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.lifecycle.closed = true
@@ -348,6 +380,22 @@ func (m *scheduleManager) setForegroundActive(active bool) {
 	}
 }
 
+func (m *scheduleManager) setBackgroundActive(active bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activity.background == active {
+		return
+	}
+	wasCounting := !m.activity.idleWorkSince.IsZero()
+	m.activity.background = active
+	m.reconcileIdleWorkLocked(time.Now())
+	if wasCounting && m.activity.idleWorkSince.IsZero() {
+		if err := m.saveLocked(); err != nil {
+			m.lastErr = err.Error()
+		}
+	}
+}
+
 func (m *scheduleManager) idleWorkDuration() int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -363,7 +411,8 @@ func (m *scheduleManager) idleWorkDurationLocked(now time.Time) int64 {
 }
 
 func (m *scheduleManager) reconcileIdleWorkLocked(now time.Time) {
-	active := !m.lifecycle.closed && m.lifecycle.enabled && !m.activity.foreground && m.path != "" && len(m.items) > 0
+	waitingForTimer := m.lifecycle.enabled && len(m.items) > 0
+	active := !m.lifecycle.closed && !m.activity.foreground && m.path != "" && (waitingForTimer || m.activity.background)
 	if active {
 		if m.activity.idleWorkSince.IsZero() {
 			m.activity.idleWorkSince = now

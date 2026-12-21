@@ -272,28 +272,35 @@ func (a *Agent) drainSteers() {
 			a.RecordUnappliedSteer("(body load failed)", itemID)
 			continue
 		}
-		a.sess.conversation.Add(provider.Message{
-			Role:    provider.RoleUser,
-			Content: a.withTurnPreferences(midTurnSteerMessage(payload.Text, host)),
-			Images:  append([]string(nil), payload.Images...),
-		})
-		a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: payload.Text, ItemID: itemID})
+		message := provider.Message{
+			Role:      provider.RoleUser,
+			Content:   a.withTurnPreferences(midTurnSteerMessage(payload.Text, host)),
+			Images:    append([]string(nil), payload.Images...),
+			CreatedAt: time.Now().UnixMilli(),
+		}
+		display := payload.Text
+		if !host {
+			if payload.DisplayText != "" {
+				display = payload.DisplayText
+			}
+			message.RawContent = display
+			if a.svc.steerCheckpoint != nil {
+				message.SteerCheckpoint = a.svc.steerCheckpoint(a.sess.conversation, display)
+			}
+		}
+		a.sess.conversation.Add(message)
+		a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: display, ItemID: itemID, CheckpointTurn: message.SteerCheckpoint})
 	}
 }
 
 // deferToolCallsForSteer keeps assistant/tool-call pairing valid without
 // executing a plan that became stale when new user guidance arrived.
 func (a *Agent) deferToolCallsForSteer(calls []provider.ToolCall) {
-	const result = "skipped: new user guidance arrived before execution; this tool was not run. Re-evaluate the guidance before choosing the next action."
 	for _, call := range calls {
 		a.sess.conversation.Add(provider.Message{
-			Role: provider.RoleTool, Content: result, ToolCallID: call.ID, Name: call.Name,
+			Role: provider.RoleTool, Content: steerSkippedTool, ToolCallID: call.ID, Name: call.Name,
 		})
 	}
-	a.svc.sink.Emit(event.Event{
-		Kind: event.Notice, Level: event.LevelInfo,
-		Text: "已收到新的插话，模型刚生成但尚未执行的工具已暂停，正在优先重新判断。",
-	})
 }
 
 // runToolLoop owns the main tool-round budget and dispatches each streamed
@@ -322,10 +329,23 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) error {
 		// Prefix shape is captured once before sampling and frozen for the
 		// whole attempt lifecycle — stream retries must not rewrite session
 		// history mid-round, so the shape stays stable across body replays.
-		streamed := a.streamWithSamplingRecovery(ctx, step+1)
+		samplingCtx, finishSampling, startSampling := a.beginSteerOperation(ctx, true, true)
+		if !startSampling {
+			step--
+			continue
+		}
+		streamed := a.streamWithSamplingRecovery(samplingCtx, step+1)
+		preempted := finishSampling()
 		text, reasoning, signature, calls, responsesItems, usage := streamed.text, streamed.reasoning, streamed.signature, streamed.calls, streamed.responsesItems, streamed.usage
 		partialCalls, err := streamed.partialCalls, streamed.err
 		cacheDiagnostics := CompareShape(prevPrefixShape, prefixShape, usage, contentReasons)
+		if preempted && ctx.Err() == nil && err != nil {
+			a.emitTurnUsage(usage, &cacheDiagnostics, streamed.attemptID)
+			a.countTurnRequest(streamed)
+			a.observeRunBudget(state, usage)
+			step--
+			continue
+		}
 		if err != nil {
 			a.emitTurnUsage(usage, &cacheDiagnostics, streamed.attemptID)
 			a.countTurnRequest(streamed)
@@ -378,7 +398,7 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) error {
 		// guidance. Pair the calls as explicitly skipped so provider history stays
 		// valid, then retry this logical step with every queued steer. Nothing in
 		// the stale tool batch is allowed to mutate the workspace first.
-		if a.steerQueueLen() > 0 {
+		if a.hasReadySteer() {
 			a.deferToolCallsForSteer(calls)
 			step-- // a skipped proposal is not an executed tool step
 			continue

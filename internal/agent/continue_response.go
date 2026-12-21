@@ -36,7 +36,7 @@ func (a *Agent) InterruptedResponse() (provider.Message, bool) {
 				return provider.Message{}, false
 			}
 		}
-		if m.Role == provider.RoleUser && !m.LocalOnly && IsUserAuthoredTurn(UserMessageText(m)) {
+		if m.Role == provider.RoleUser && !m.LocalOnly && IsUserAuthoredMessage(m) {
 			return m, pending
 		}
 	}

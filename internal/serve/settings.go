@@ -137,7 +137,6 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"window":           window,
 		"cacheHit":         hit,
 		"cacheMiss":        miss,
-		"runDurationMs":    s.ctl().SessionWorkDurationMs(),
 		"scheduleCount":    len(timers.Items),
 		"timerActive":      timers.Enabled && len(timers.Items) > 0,
 	}
@@ -176,6 +175,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if j := s.ctl().Jobs(); len(j) > 0 {
 		sess["jobs"] = j
 	}
+	// Sample after external balance work and after checking for active jobs.
+	// An idle client stops polling when the last job leaves the response.
+	sess["runDurationMs"] = s.ctl().SessionWorkDurationMs()
 	writeJSON(w, sess)
 }
 

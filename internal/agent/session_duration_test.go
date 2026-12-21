@@ -36,11 +36,14 @@ func TestSessionWorkDurationDoesNotSplitSteer(t *testing.T) {
 	messages := []provider.Message{
 		{Role: provider.RoleUser, Content: "start", CreatedAt: 10_000},
 		{Role: provider.RoleAssistant, WorkDurationMs: 3_000},
-		{Role: provider.RoleUser, Content: MidTurnSteerPrefix + "\n\nadd this", CreatedAt: 14_000},
+		{Role: provider.RoleUser, Content: WithWorkspace(MidTurnSteerPrefix+"\n\nadd this", "project")},
 		{Role: provider.RoleAssistant, WorkDurationMs: 8_000},
 	}
 	if got := sessionWorkDurationMsAt(messages, false, time.UnixMilli(30_000)); got != 8_000 {
 		t.Fatalf("steered duration = %d, want 8000", got)
+	}
+	if got := sessionWorkDurationMsAt(messages, true, time.UnixMilli(30_000)); got != 20_000 {
+		t.Fatalf("active steered duration = %d, want 20000", got)
 	}
 }
 

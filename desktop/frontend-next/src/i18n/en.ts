@@ -39,10 +39,6 @@ export const EN: Record<string, string> = {
   "{n} 字": "{n} chars",
   "{n} 张图片": "{n} images",
   "这一步没有回报结果就随本轮结束了": "This step ended with the turn without reporting a result",
-  "还有 1 个调用没来得及开始，它没有改动任何文件":
-    "1 call never got started; it changed no files",
-  "还有 {n} 个调用没来得及开始，它们没有改动任何文件":
-    "{n} calls never got started; they changed no files",
 
   // ── 运行状态 ─────────────────────────────────────────────────────
   "空闲": "Idle",
@@ -259,6 +255,10 @@ export const EN: Record<string, string> = {
   "交付": "Delivery",
   "执行设定": "Execution",
   "插话待送达": "Queued",
+  "一键插话": "Send all now",
+  "修改插话": "Edit queued message",
+  "立即发送并中断当前操作": "Send now and interrupt",
+  "正在优先送达…": "Sending with priority…",
   "登录": "Sign in",
   "登录（社区与崩溃跟进，不影响使用）": "Sign in (community and crash follow-up; not required to use it)",
   "账号：{name}": "Account: {name}",

@@ -59,12 +59,12 @@ const DefaultTeardownGrace = 15 * time.Second
 
 // View is a read-only snapshot of a job for the status bar.
 type View struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Label      string `json:"label"`
-	FullLabel  string `json:"fullLabel,omitempty"`
-	Status     string `json:"status"`
-	StartedAt  int64  `json:"startedAt"` // unix milliseconds
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	FullLabel string `json:"fullLabel,omitempty"`
+	Status    string `json:"status"`
+	StartedAt int64  `json:"startedAt"` // unix milliseconds
 }
 
 // JobOption adjusts a job at creation time. Options are pure additions: no
@@ -135,11 +135,11 @@ func (h SessionTeardown) DoneChannels() []<-chan struct{} {
 // terminal fields; the run goroutine writes them, readers (Output/Wait/snapshots)
 // take the same lock.
 type Job struct {
-	ID         string
-	Kind       string // "bash" | "task"
-	Label      string
-	fullLabel  string
-	SessionID  string
+	ID        string
+	Kind      string // "bash" | "task"
+	Label     string
+	fullLabel string
+	SessionID string
 
 	mu          sync.Mutex
 	tail        []byte
@@ -186,6 +186,7 @@ type Manager struct {
 	order        []string
 	completed    []completion // finished-job summaries awaiting drain into the next turn
 	active       string
+	activity     map[*activityWatch]struct{}
 	destroying   map[string]bool
 	artifactDirs map[string]string
 	loaded       map[string]bool
@@ -470,6 +471,7 @@ func (m *Manager) StartForSession(parentSession, kind, label string, run func(ct
 	key := jobKey(parentSession, id)
 	m.jobs[key] = j
 	m.order = append(m.order, key)
+	m.notifyActivityLocked(parentSession)
 	m.mu.Unlock()
 	j.mu.Lock()
 	if err := m.writeJobMetaLocked(j, Running); err != nil {
@@ -563,7 +565,10 @@ func (m *Manager) StartForSession(parentSession, kind, label string, run func(ct
 			j.tail = nil
 		}
 		j.mu.Unlock()
+		m.mu.Lock()
 		close(j.done)
+		m.notifyActivityLocked(j.SessionID)
+		m.mu.Unlock()
 	}()
 	return j
 }
@@ -1172,6 +1177,10 @@ func (m *Manager) ReserveStartForSession(parentSession, kind string, limit int) 
 func (m *Manager) HasUnfinishedForSession(parentSession string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.hasUnfinishedLocked(parentSession)
+}
+
+func (m *Manager) hasUnfinishedLocked(parentSession string) bool {
 	for _, key := range m.order {
 		j := m.jobs[key]
 		if !sessionMatches(parentSession, j.SessionID) {
@@ -1184,6 +1193,37 @@ func (m *Manager) HasUnfinishedForSession(parentSession string) bool {
 		}
 	}
 	return false
+}
+
+type activityWatch struct {
+	sessionID string
+	update    func(bool)
+}
+
+// WatchSessionActivity reports activity transitions in registration order.
+// The callback runs under the registry lock and cannot re-enter the manager.
+func (m *Manager) WatchSessionActivity(sessionID string, update func(bool)) func() {
+	watch := &activityWatch{sessionID: sessionID, update: update}
+	m.mu.Lock()
+	if m.activity == nil {
+		m.activity = make(map[*activityWatch]struct{})
+	}
+	m.activity[watch] = struct{}{}
+	update(m.hasUnfinishedLocked(sessionID))
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.activity, watch)
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) notifyActivityLocked(sessionID string) {
+	for watch := range m.activity {
+		if watch.sessionID == sessionID {
+			watch.update(m.hasUnfinishedLocked(sessionID))
+		}
+	}
 }
 
 // DrainCompletedNote returns (and clears) a one-line summary of jobs that

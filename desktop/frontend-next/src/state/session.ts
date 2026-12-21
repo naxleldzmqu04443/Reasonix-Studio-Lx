@@ -1,7 +1,7 @@
 import type { Receipt, Tool, WireEvent } from "../port/wire";
 import { estimateTokens, sample } from "../port/tokens";
 import type { HistoryMessage } from "../port/port";
-import { plural, t } from "../i18n";
+import { t } from "../i18n";
 import type { Item, Metrics, PlanStep, RememberedFact, RuntimeNotice, SessionState, Waiting } from "./session_types";
 
 // The types live next door; this stays their way in, so no reader of a
@@ -46,32 +46,15 @@ export const localId = nextId;
 // moment it is launched, so its card is already settled when the turn ends.
 const NO_REPORT = "这一步没有回报结果就随本轮结束了";
 
-// A call still on its streaming placeholder is the other case, and the opposite
-// claim: no arguments ever reached it, so it never ran and nothing on disk
-// moved. Those are folded into one line — a turn interrupted while the model
-// was writing a batch of edits left one identical sentence per abandoned call,
-// burying the reason the turn ended under twenty copies of it.
 function sealTurn(items: Item[], err?: string): Item[] {
-  let stillborn = 0;
   const sealed: Item[] = [];
   for (const i of items) {
-    if (i.t === "tool" && i.running && i.tool.partial) {
-      stillborn++;
-      continue;
-    }
+    if (i.t === "tool" && i.running && i.tool.partial) continue;
     sealed.push(
       i.t === "tool" && i.running
         ? { ...i, running: false, tool: { ...i.tool, err: i.tool.err || t(NO_REPORT) } }
         : i,
     );
-  }
-  if (stillborn > 0) {
-    const text = plural(
-      stillborn,
-      "还有 1 个调用没来得及开始，它没有改动任何文件",
-      "还有 {n} 个调用没来得及开始，它们没有改动任何文件",
-    );
-    sealed.push({ t: "notice", id: nextId(), level: "info", text });
   }
   if (!err) return sealed;
   // The kernel's own words: classifying them here would be this file guessing
@@ -266,7 +249,7 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       ...s,
       canContinueResponse: false,
       steerQueue: ev.pending ? [...s.steerQueue, ev.text] : s.steerQueue,
-      items: [...s.items, { t: "user", id: ev.id ?? nextId(), text: ev.text, pending: ev.pending, at: ev.at }],
+      items: [...s.items, { t: "user", id: ev.id ?? nextId(), text: ev.text, pending: ev.pending, steer: ev.pending, at: ev.at }],
     };
   }
   // A line the kernel never took is not part of what happened, so it leaves the
@@ -324,7 +307,10 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
   }
   switch (ev.kind) {
     case "turn_started":
-      return { ...s, running: true, canContinueResponse: false, doing: "运行中", waiting: { ttftSince: Date.now() } };
+      return {
+        ...s, running: true, canContinueResponse: false, doing: "运行中", waiting: { ttftSince: Date.now() },
+        turnUserId: s.running ? s.turnUserId : s.items.slice().reverse().find((item) => item.t === "user" && !item.pending)?.id,
+      };
 
     case "reasoning":
       return {
@@ -507,7 +493,10 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       const items = s.items.slice();
       const pending = items.findIndex((i) => i.t === "user" && i.pending && i.text === text);
       const item = items[pending];
-      if (item?.t === "user") items[pending] = { ...item, pending: false };
+      if (item?.t === "user") items[pending] = { ...item, pending: false, steer: true, checkpointTurn: ev.checkpointTurn };
+      else if ((ev.itemId || ev.checkpointTurn !== undefined) && text && !items.some((i) => i.id === `steer:${ev.itemId}`)) {
+        items.push({ t: "user", id: ev.itemId ? `steer:${ev.itemId}` : nextId(), text, at: Date.now(), steer: true, checkpointTurn: ev.checkpointTurn });
+      }
       return { ...s, steerQueue: q, items };
     }
 
@@ -538,7 +527,7 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       };
     }
 
-    case "turn_done":
+    case "turn_done": {
       // A readiness complaint ends the turn without the work having failed, and
       // the reason is the only part worth reading. Anything but a clean finish
       // keeps the run amber rather than claiming the tick.
@@ -548,16 +537,24 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       // not, and leaving it struck through in the rail reads as if the next
       // turn already has a plan. One that still has open steps stays — that is
       // the half the user needs.
+      const items = withReceipt(sealTurn(sealSay(s.items, true), ev.err), ev.receipt);
+      const userIndex = items.findIndex((item) => item.t === "user" && item.id === s.turnUserId);
+      const user = items[userIndex];
+      if (user?.t === "user" && user.checkpointTurn == null) {
+        items[userIndex] = { ...user, checkpointTurn: ev.checkpointTurn ?? null };
+      }
       return {
         ...s,
         running: false,
+        turnUserId: undefined,
         canContinueResponse: ev.outcome === "stream_interrupted" &&
           ["user", "say"].includes(s.items.slice().reverse().find((item) => item.t === "user" || item.t === "say")?.t ?? ""),
         doing: ev.err ? "已中断" : "已完成",
         waiting: {},
         plan: s.plan.length > 0 && s.plan.every((p) => p.done) ? [] : s.plan,
-        items: withReceipt(sealTurn(sealSay(s.items, true), ev.err), ev.receipt),
+        items,
       };
+    }
 
     default:
       return s;
@@ -679,7 +676,7 @@ export function fromHistory(msgs: HistoryMessage[]): { items: Item[]; plan: Plan
       // turn that was nothing but a dropped file still has text here. What is
       // left with none is host chrome, and that is what goes.
       const text = stripControl(m.content);
-      if (text) out.push({ t: "user", id: nextId(), text, at: m.at, checkpointTurn: m.checkpointTurn });
+      if (text) out.push({ t: "user", id: nextId(), text, at: m.at, checkpointTurn: m.checkpointTurn ?? null, steer: m.steer });
       continue;
     }
     if (m.role === "assistant") {

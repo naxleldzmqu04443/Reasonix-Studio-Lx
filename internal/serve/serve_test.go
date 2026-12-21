@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"reasonix/internal/agent"
+	"reasonix/internal/checkpoint"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
 	"reasonix/internal/event"
@@ -335,6 +336,47 @@ func TestHistoryMessagesCarryAuthoritativeCheckpointTurns(t *testing.T) {
 	}
 	if got[2].CheckpointTurn == nil || *got[2].CheckpointTurn != 9 {
 		t.Fatalf("second checkpoint turn = %v, want 9", got[2].CheckpointTurn)
+	}
+}
+
+func TestHistoryMessagesRestoreSteerCheckpoint(t *testing.T) {
+	turn := 2
+	got := historyMessagesWithCheckpointTurns([]provider.Message{
+		{Role: provider.RoleUser, Content: agent.WithWorkspace(agent.MidTurnSteerPrefix+"\nold guidance", "project")},
+		{Role: provider.RoleUser, Content: agent.WithWorkspace(agent.MidTurnSteerPrefix+"\nexpanded", "project"), RawContent: "new guidance", SteerCheckpoint: &turn},
+		{Role: provider.RoleUser, Content: agent.WithWorkspace(agent.HostNoticePrefix+"\nnotice", "project")},
+	}, map[int]int{1: turn})
+	if len(got) != 3 || got[0].Role != "user" || !got[0].Steer || got[0].CheckpointTurn != nil ||
+		got[1].Role != "user" || !got[1].Steer || got[1].Content != "new guidance" ||
+		got[1].CheckpointTurn == nil || *got[1].CheckpointTurn != turn || got[2].Role != "notice" {
+		t.Fatalf("steer history = %+v", got)
+	}
+}
+
+type checkpointListCtl struct {
+	control.SessionAPI
+	checkpoints []checkpoint.Meta
+}
+
+func (c *checkpointListCtl) Checkpoints() []checkpoint.Meta { return c.checkpoints }
+
+func TestCheckpointsCountFilesAcrossRewindRange(t *testing.T) {
+	s := &Server{ctrl: &checkpointListCtl{checkpoints: []checkpoint.Meta{
+		{Turn: 0, Prompt: "initial", Paths: []string{"a"}},
+		{Turn: 1, Prompt: "first steer"},
+		{Turn: 2, Prompt: "second steer", Paths: []string{"a", "b"}},
+	}}}
+	rec := httptest.NewRecorder()
+	s.checkpoints(rec, nil)
+	var rows []struct {
+		Turn  int
+		Files int
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || rows[0].Files != 2 || rows[1].Files != 2 || rows[2].Files != 2 {
+		t.Fatalf("rewind file counts = %+v", rows)
 	}
 }
 

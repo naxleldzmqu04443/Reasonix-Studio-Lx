@@ -108,6 +108,11 @@ func (a *Agent) executeBatch(ctx context.Context, turn *turnRuntime, calls []pro
 	run := func(i int) {
 		t, _, ambiguous := a.svc.tools.ResolveCall(calls[i].Name)
 		known := t != nil && len(ambiguous) == 0
+		if a.hasReadySteer() {
+			outcomes[i] = steerSkippedOutcome(t, json.RawMessage(calls[i].Arguments))
+			results[i] = steerSkippedTool
+			return
+		}
 		writer := known && !t.ReadOnly()
 		surfaceWriters[i] = writer
 		if earlierWriterRan && writer {

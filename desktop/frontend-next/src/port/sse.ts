@@ -1,5 +1,5 @@
 import type { AccountState, AgentPort, Appearance, BrowserInput, BrowserScreenshot, BrowserTab, Completion, DeviceGrant, ProviderProbe, UpdateProgress, VersionHub, ApprovalMode, ApprovalVerdict, Checkpoint, RewindPlan, RewindResult, RewindScope, HistoryMessage, ModelEntry, Preset, ProviderSetup, RoleAssignments, SessionEntry, SessionStatus, HookDryRun, HookEntry, MemoryCatalog, MemoryEdit, UsageReport, McpDraft, PluginExport, WorkspaceInfo } from "./port";
-import { HttpError, type Attachment, type DroppedRef, type WorkspaceChanges } from "./port";
+import { HttpError, type Attachment, type DroppedRef, type PendingSteer, type WorkspaceChanges } from "./port";
 import { SseTheme } from "./sse_theme";
 import type { WailsBind } from "./wails";
 import type { StoragePlan, StorageState } from "./storage";
@@ -531,6 +531,19 @@ export class SsePort extends SseTheme implements AgentPort {
   }
   steer(text: string) {
     return this.post("/inbox/items", { input: text, intent: "steer" });
+  }
+  inbox() {
+    return this.get<{ items?: PendingSteer[] }>("/inbox");
+  }
+  async withdrawInboxSteer(id: string) {
+    const { text } = await this.post0<{ text: string }>(`/inbox/items/${encodeURIComponent(id)}/withdraw`);
+    return text;
+  }
+  sendInboxSteerNow(id: string) {
+    return this.post(`/inbox/items/${encodeURIComponent(id)}/send-now`);
+  }
+  sendInboxSteersNow(ids: string[]) {
+    return this.post("/inbox/send-steers-now", { ids });
   }
   continueResponse() {
     return this.post("/continue-response");
