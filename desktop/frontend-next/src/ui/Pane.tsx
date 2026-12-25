@@ -54,6 +54,11 @@ interface Props {
   onReport: (id: string, report: PaneReport) => void;
   onDraft: (id: string, hasText: boolean) => void;
   onSent: () => void;
+  // 回退成功后把「撤销会话回退」交给顶栏；用户再发一条消息就说明不是误点，
+  // 那个按钮随之收起。
+  onRewindUndo?: (undo: { id: string } | null) => void;
+  // 顶栏的「撤销会话回退」走 App 层的 port，pane 收到这个脉冲后重读会话。
+  rewindPulse?: number;
   imageInputEnabled: boolean;
   // Desktop wait-hint switch: with it on, wait cards time themselves live.
   waitHintEnabled?: boolean;
@@ -77,7 +82,7 @@ interface Props {
   onKeepHere: () => void;
 }
 
-function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, onSent, imageInputEnabled, waitHintEnabled, timestampsEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
+function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, onReport, onDraft, onSent, onRewindUndo, rewindPulse, imageInputEnabled, waitHintEnabled, timestampsEnabled, onSessionChanged, pulse, findPulse, onSettings, needsProject, onOpenProject, onKeepHere }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -233,6 +238,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
       if (!alive) return;
       setStatus(st);
       dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, cost: quoteAmount(st.sessionCostQuote) } as never);
+      dispatch({ kind: "__continue", value: Boolean(st.canContinue) } as never);
     });
     return () => {
       alive = false;
@@ -299,8 +305,10 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
       applyStatus(st);
       dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, cost: quoteAmount(st.sessionCostQuote) } as never);
     });
+    // 上下文进度和压缩次数来自 /context：只重读 /status 会让右栏停在旧值上。
+    refreshContext();
     onSessionChanged();
-  }, [port, applyStatus, onSessionChanged, refreshCheckpoints]);
+  }, [port, applyStatus, onSessionChanged, refreshCheckpoints, refreshContext]);
 
   // A rewind rewrites the transcript and the files under it, so the whole
   // session is re-read rather than patched — the same treatment a session
@@ -310,11 +318,26 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     async (planId: string) => {
       const result = await port.commitRewind(planId);
       reloadSession();
+      // 回退成功把「撤销会话回退」挂到顶栏：误点还来得及退回去。
+      if (result.undoAvailable && result.transactionId) onRewindUndo?.({ id: result.transactionId });
       return result;
     },
-    [port, reloadSession],
+    [port, reloadSession, onRewindUndo],
   );
-  const onUndoRewind = useCallback((transactionId: string) => port.undoRewind(transactionId).then(reloadSession), [port, reloadSession]);
+  const onUndoRewind = useCallback(
+    (transactionId: string) =>
+      port.undoRewind(transactionId).then(() => {
+        onRewindUndo?.(null);
+        reloadSession();
+      }),
+    [port, reloadSession, onRewindUndo],
+  );
+  // 顶栏的撤销走 App 层的 port，这里没有经过 onUndoRewind：收到脉冲后自己
+  // 重读一次，界面才不会停在回退后的那一段。
+  useEffect(() => {
+    if (!rewindPulse) return;
+    reloadSession();
+  }, [rewindPulse, reloadSession]);
   // Reverting one file touches disk but not the transcript, so unlike a rewind
   // it does not reload the session — only the file changes.
   const onPrepareFileRevert = useCallback((path: string) => port.prepareFileRevert(path), [port]);
@@ -455,6 +478,8 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         }
         else await port.submit(text).then(refreshStatus);
         onSent();
+        // 用户已经接着聊了：默认这次回退不是误点，顶栏的撤销按钮收起。
+        onRewindUndo?.(null);
         return true;
       } catch (e) {
         if (!useInbox) dispatch({ kind: "__unsent", id } as never);
@@ -463,7 +488,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         return false;
       }
     },
-    [port, s.running, refreshStatus, refreshSteers, fail, onSent],
+    [port, s.running, refreshStatus, refreshSteers, fail, onSent, onRewindUndo],
   );
 
   // Transcript rows are memoised on their item; a callback rebuilt every render

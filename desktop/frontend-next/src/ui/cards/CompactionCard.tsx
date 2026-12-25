@@ -7,6 +7,7 @@ import { tx } from "../../i18n/rich";
 const TRIGGER: Record<string, string> = {
 	auto: "上下文到阈值，自动触发",
 	pressure: "上下文到阈值，自动触发",
+	images: "单次请求图片达到阈值，自动触发",
 	overflow: "上下文接近物理上限",
 	manual: "你手动触发",
 	tool: "工具触发",

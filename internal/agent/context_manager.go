@@ -113,7 +113,11 @@ func (m ContextManager) prepareOnce(ctx context.Context, policy ContextPreparePo
 		return m.stopForCompactionFailure(reason, fmt.Errorf("%w: %s", ErrCompactionRequired, reason))
 	}
 	// One user trigger. Overflow is a one-shot physical recovery path only.
-	forceFold := policy.Force || policy.Trigger == CompactionTriggerManual || policy.Trigger == CompactionTriggerOverflow || est >= hard
+	imageFold := a.compactImageLimit > 0 && messagesImageCount(visible) >= a.compactImageLimit && policy.Trigger != CompactionTriggerManual
+	if imageFold {
+		policy.Trigger = CompactionTriggerImages
+	}
+	forceFold := policy.Force || policy.Trigger == CompactionTriggerManual || policy.Trigger == CompactionTriggerOverflow || est >= hard || imageFold
 	if est < fold && !forceFold {
 		return prepared, nil
 	}

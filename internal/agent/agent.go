@@ -969,6 +969,7 @@ type Options struct {
 	// RecentKeep fall back to defaults when unset.
 	ContextWindow     int
 	CompactRatio      float64
+	CompactImageLimit int
 	CompactionBudgets CompactionBudgets
 	// Deprecated compatibility inputs. New agents ignore these fields; automatic
 	// maintenance is controlled only by CompactRatio.
@@ -1108,6 +1109,9 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 	if opts.CompactRatio <= 0 {
 		opts.CompactRatio = defaultCompactRatio
 	}
+	if opts.CompactImageLimit <= 0 {
+		opts.CompactImageLimit = defaultCompactImageLimit
+	}
 	if opts.RecentKeep <= 0 {
 		opts.RecentKeep = minRecentKeep
 	}
@@ -1167,6 +1171,7 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 			maxSubagentDepth:       maxSubagentDepth,
 			contextWindow:          opts.ContextWindow,
 			compactRatio:           opts.CompactRatio,
+			compactImageLimit:      opts.CompactImageLimit,
 			recentKeep:             opts.RecentKeep,
 			budgets:                opts.CompactionBudgets,
 			archiveDir:             opts.ArchiveDir,

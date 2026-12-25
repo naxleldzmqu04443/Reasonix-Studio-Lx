@@ -103,6 +103,9 @@ export interface SessionStatus {
   // Cumulative wall-clock work for this session. It keeps advancing while the
   // active turn waits for approval and pauses at TurnDone.
   runDurationMs?: number;
+  // A failed turn left something Continue can replay; a reopened window reads
+  // this instead of waiting for the next failure.
+  canContinue?: boolean;
   scheduleCount?: number;
   timerActive?: boolean;
   balance?: { display: string; available: boolean };

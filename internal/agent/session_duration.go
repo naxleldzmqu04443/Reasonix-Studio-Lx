@@ -1,9 +1,13 @@
 package agent
 
 import (
+	"encoding/json"
+	"os"
 	"time"
 
+	"reasonix/internal/fileutil"
 	"reasonix/internal/provider"
+	"reasonix/internal/store"
 )
 
 // SessionWorkDurationMs totals the wall-clock work recorded for every run in a
@@ -71,6 +75,46 @@ func (c sessionDurationCache) value(active bool, now time.Time) int64 {
 
 func sessionWorkDurationMsAt(messages []provider.Message, active bool, now time.Time) int64 {
 	return scanSessionWorkDuration(messages).value(active, now)
+}
+
+// SessionRuntimeFloor holds session totals that must not shrink when the
+// transcript is rewound: the runtime total is a record of work already done,
+// not a property of the messages that happen to remain.
+type SessionRuntimeFloor struct {
+	WorkDurationMs int64 `json:"work_duration_ms,omitempty"`
+}
+
+// LoadSessionRuntimeFloor reads the runtime floor sidecar (0 when absent).
+func LoadSessionRuntimeFloor(sessionPath string) int64 {
+	path := store.SessionRuntimeState(sessionPath)
+	if path == "" {
+		return 0
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var f SessionRuntimeFloor
+	if err := json.Unmarshal(b, &f); err != nil {
+		return 0
+	}
+	return f.WorkDurationMs
+}
+
+// SaveSessionRuntimeFloor records a new high-water mark. It never lowers one.
+func SaveSessionRuntimeFloor(sessionPath string, ms int64) error {
+	path := store.SessionRuntimeState(sessionPath)
+	if path == "" || ms <= 0 {
+		return nil
+	}
+	if LoadSessionRuntimeFloor(sessionPath) >= ms {
+		return nil
+	}
+	b, err := json.Marshal(SessionRuntimeFloor{WorkDurationMs: ms})
+	if err != nil {
+		return err
+	}
+	return fileutil.AtomicWriteFileStrict(path, append(b, '\n'), 0o644)
 }
 
 // WorkDurationMs avoids copying and rescanning a long transcript on every

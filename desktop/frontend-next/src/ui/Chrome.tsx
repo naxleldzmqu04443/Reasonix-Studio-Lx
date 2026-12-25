@@ -57,9 +57,12 @@ interface Props {
   browserEnabled: boolean;
   browserOpen: boolean;
   onBrowser: () => void;
+  // 刚回退过、还没接着聊：顶栏留一个撤销入口，误点还来得及退回去。
+  canUndoRewind: boolean;
+  onUndoRewind: () => void;
 }
 
-export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme, onSettings, onChanged, account, onFind, browserEnabled, browserOpen, onBrowser }: Props) {
+export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme, onSettings, onChanged, account, onFind, browserEnabled, browserOpen, onBrowser, canUndoRewind, onUndoRewind }: Props) {
   const root = status?.workspaceRoot || status?.cwd || "";
   const project = root ? base(root) : "—";
   // Only for the "隔离" tag: the folder list and the switch itself moved to the
@@ -116,6 +119,18 @@ export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme
             的延续。提示用 CSS 泡不用原生 title：WebView2 下 title 又慢
             又不听话，动作键的提示要即指即现。 */}
         <div className="qtools" role="group" aria-label={t("会话工具")}>
+          {canUndoRewind && (
+            <button
+              aria-label={t("撤销会话回退")}
+              data-tip={t("撤销这次会话回退")}
+              onClick={onUndoRewind}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.4 6.4h6.2a3.4 3.4 0 0 1 0 6.8H6.4" />
+                <path d="M5.8 3.8 3.2 6.4l2.6 2.6" />
+              </svg>
+            </button>
+          )}
           <button
             disabled={!port || !browserEnabled}
             aria-label={t("打开内置浏览器")}

@@ -82,6 +82,10 @@ func TestIsRetryableFailure(t *testing.T) {
 		&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED},
 		&APIError{Status: http.StatusServiceUnavailable},
 		&APIError{Status: http.StatusTooManyRequests},
+		&APIError{Status: http.StatusBadRequest},
+		&APIError{Status: http.StatusUnprocessableEntity},
+		&AuthError{Status: http.StatusUnauthorized},
+		&AuthError{Status: http.StatusForbidden},
 	} {
 		if !IsRetryableFailure(err) {
 			t.Errorf("IsRetryableFailure(%v) = false", err)
@@ -89,8 +93,7 @@ func TestIsRetryableFailure(t *testing.T) {
 	}
 	for _, err := range []error{
 		context.Canceled,
-		&APIError{Status: http.StatusUnauthorized},
-		&APIError{Status: http.StatusBadRequest},
+		errors.New("plain failure"),
 	} {
 		if IsRetryableFailure(err) {
 			t.Errorf("IsRetryableFailure(%v) = true", err)

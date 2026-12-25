@@ -467,6 +467,8 @@ export const EN: Record<string, string> = {
   "看它接着往下用的简报": "See the digest it carries forward",
   "正在还原…": "Restoring…",
   "撤销这次还原": "Undo this restore",
+  "撤销会话回退": "Undo conversation rewind",
+  "撤销这次会话回退": "Undo this conversation rewind",
   "仍然还原剩下的": "Restore the rest anyway",
   "没能还原": "Could not restore",
   "这一轮没有改动文件": "This turn changed no files",
@@ -581,6 +583,8 @@ export const EN: Record<string, string> = {
   "上下文使用比例达到该值时自动压缩。可设置 0.10–0.90，支持两位小数。保存后从下一轮请求起生效。":
     "Compact automatically when context usage reaches this ratio. Set 0.10–0.90 with up to two decimal places. The saved value applies starting with the next request.",
   "灰色区间不可选，滑杆按完整 0–1 比例显示": "The grey ranges are unavailable; the slider shows the full 0–1 scale",
+  "单次请求图片数量": "Images per request",
+  "图片触发压缩阈值（张）": "Image fold threshold (images)",
   "当前 {ratio} · {percent}%": "Current {ratio} · {percent}%",
   "请输入 0.10–0.90 之间、最多两位小数的数值。": "Enter a value from 0.10 to 0.90 with at most two decimal places.",
   "已保存，新阈值将在下一轮请求前生效。": "Saved. The new threshold takes effect before the next request.",

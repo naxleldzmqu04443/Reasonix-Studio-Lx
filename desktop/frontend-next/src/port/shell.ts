@@ -14,6 +14,8 @@ export interface ContextBreakdown {
   compactionCount: number;
   // LLM requests that came back with a usage bill — the rail's "请求次数".
   requestCount: number;
+  // Images the next request would carry; a gateway rejects past its own cap.
+  imageCount: number;
 }
 
 // One interpreter this machine really has. path is where it was probed, so a

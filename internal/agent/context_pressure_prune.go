@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -92,7 +93,12 @@ func (a *Agent) pruneToolResultsAtPressure(visible []provider.Message, sourceTok
 		return false, fmt.Errorf("persist pressure prune: %w", err)
 	}
 	a.sess.checkpointState = "applied"
+	pruneArchivePath := a.sess.path
 	a.sess.compactionMu.Unlock()
+	// 裁剪也是一次投影安装：存档，回退时才有这一份可用。
+	if err := ArchiveCompactionState(pruneArchivePath, next); err != nil {
+		slog.Warn("agent: archive context projection", "err", err)
+	}
 	a.recordProjectionState("projection_installed", "pressure_prune", next, canonical)
 	a.emitContextMaintenance(receipt)
 	if resultTokens < a.compactTrigger() {

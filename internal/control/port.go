@@ -62,6 +62,7 @@ type TurnControl interface {
 	RunShell(command string)
 	Cancel()
 	ContinueResponse() error
+	CanContinueResponse() bool
 	Steer(text string)
 	SteerConsumed() bool
 	Running() bool

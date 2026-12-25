@@ -187,6 +187,7 @@ func RenderTOMLForScope(c *Config, scope RenderScope) string {
 		b.WriteString("# reasoning_language = \"zh\"   # visible reasoning language: auto|zh|en\n")
 	}
 	fmt.Fprintf(&b, "compact_ratio       = %s   # sole auto trigger, any fraction of the window; default 0.28\n", formatFloat(c.Agent.CompactRatio))
+	fmt.Fprintf(&b, "compact_image_limit = %d   # images one request may carry; gateways reject the rest; default 32\n", c.Agent.CompactImageLimit)
 	if c.Agent.Keep != nil {
 		fmt.Fprintf(&b, "keep                = %s   # compaction keep policy: errors, user_marked\n", renderStringArray(c.Agent.Keep))
 	} else {
@@ -879,6 +880,10 @@ func RenderTOMLProjectDelta(c *Config) string {
 	}
 	if c.Agent.CompactRatio != d.Agent.CompactRatio {
 		fmt.Fprintf(&agentBuf, "compact_ratio = %s\n", formatFloat(c.Agent.CompactRatio))
+		anyAgent = true
+	}
+	if c.Agent.CompactImageLimit != d.Agent.CompactImageLimit {
+		fmt.Fprintf(&agentBuf, "compact_image_limit = %d\n", c.Agent.CompactImageLimit)
 		anyAgent = true
 	}
 	if c.Agent.Keep != nil && !reflect.DeepEqual(c.Agent.Keep, d.Agent.Keep) {
@@ -1577,11 +1582,14 @@ func renderModelOverride(ov ProviderModelOverride) string {
 	if ov.CompactRatio > 0 {
 		parts = append(parts, fmt.Sprintf("compact_ratio = %s", formatFloat(ov.CompactRatio)))
 	}
+	if ov.CompactImageLimit > 0 {
+		parts = append(parts, fmt.Sprintf("compact_image_limit = %d", ov.CompactImageLimit))
+	}
 	return "{ " + strings.Join(parts, ", ") + " }"
 }
 
 func modelOverrideEmpty(ov ProviderModelOverride) bool {
-	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.ContextWindow <= 0 && ov.MaxOutputTokens == 0 && ov.CompactRatio == 0 && ov.CompactionEffort == ""
+	return ov.ReasoningProtocol == "" && len(ov.SupportedEfforts) == 0 && ov.DefaultEffort == "" && ov.Vision == nil && ov.ContextWindow <= 0 && ov.MaxOutputTokens == 0 && ov.CompactRatio == 0 && ov.CompactImageLimit == 0 && ov.CompactionEffort == ""
 }
 
 func hasPositiveIntMap(m map[string]int) bool {

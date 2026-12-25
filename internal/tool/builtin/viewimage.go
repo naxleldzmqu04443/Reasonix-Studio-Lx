@@ -75,20 +75,14 @@ func (v viewImage) ExecuteWithImageArtifact(ctx context.Context, args json.RawMe
 	if !info.Mode().IsRegular() {
 		return "", nil, "", fmt.Errorf("%s is not a regular image file", rp.DisplayPath)
 	}
-	if info.Size() > viewImageMaxBytes {
-		return "", nil, "", fmt.Errorf("image exceeds 3 MiB limit")
-	}
 	f, err := os.Open(rp.Path)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("read %s: %s", rp.DisplayPath, rp.ErrorText(err))
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, viewImageMaxBytes+1))
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("read %s: %s", rp.DisplayPath, rp.ErrorText(err))
-	}
-	if len(data) > viewImageMaxBytes {
-		return "", nil, "", fmt.Errorf("image exceeds 3 MiB limit")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", nil, "", err

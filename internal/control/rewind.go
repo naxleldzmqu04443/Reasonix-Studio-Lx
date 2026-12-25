@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 
+	"reasonix/internal/agent"
 	"reasonix/internal/checkpoint"
 	"reasonix/internal/diff"
 	"reasonix/internal/event"
@@ -48,9 +49,12 @@ func (a conversationApplier) ApplyConversationTruncate(boundary int, forward []b
 			return err
 		}
 	}
+	// 回退会删掉后面的消息：运行时间是已做过的工作，不该跟着变小。
+	_ = agent.SaveSessionRuntimeFloor(c.SessionPath(), c.SessionWorkDurationMs())
 	s.Rewrite(msgs[:boundary], "rewind_truncate")
-	// Lineage changed: drop any projection built for the longer history.
-	c.executor.InvalidateProjection()
+	// Restore the fold that was live at this point instead of dropping to the
+	// raw transcript: the archive whose covered prefix still fits.
+	c.executor.RestoreProjectionAt(boundary)
 	if err := c.SnapshotRewrite(); err != nil {
 		_ = a.RestoreConversation(forward)
 		return fmt.Errorf("persist conversation after rewind: %w", err)
@@ -68,7 +72,9 @@ func (a conversationApplier) RestoreConversation(forward []byte) error {
 		return err
 	}
 	c.executor.Session().Rewrite(msgs, "rewind_restore")
-	c.executor.InvalidateProjection()
+	// Undo restores the longer transcript, so the fold that covered it fits
+	// again: the same lookup, just with the restored length as the bound.
+	c.executor.RestoreProjectionAt(len(msgs))
 	if err := c.SnapshotRewrite(); err != nil {
 		return fmt.Errorf("restore conversation: %w", err)
 	}
@@ -198,7 +204,6 @@ func (c *Controller) UndoRewind(transactionID string) (checkpoint.RewindResult, 
 	}
 	if result.OK {
 		atomic.AddInt64(&c.sessionRevision, 1)
-		c.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelInfo, Text: "undid last rewind"})
 	}
 	return result, nil
 }

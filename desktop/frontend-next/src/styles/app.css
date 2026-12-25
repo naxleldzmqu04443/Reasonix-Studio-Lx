@@ -1224,6 +1224,10 @@
   .rewind { margin-left: auto }
   .rewind .menu { left: auto; right: 0; min-width: 208px }
   .call > .c:has(.rewind .menu:not([hidden])) .stepctl { opacity: 1 }
+  /* 菜单展开时这张卡要浮在后面的卡之上：.call 的入场动画带 transform，
+     自成一个层叠上下文，菜单的 z-index: 30 只在这个上下文里比较，管不到
+     下一个 .call —— 「只回退对话」那一行正好被下一张卡盖住，点不到。 */
+  .call:has(.rewind .menu:not([hidden])) { position: relative; z-index: 5 }
 
   /* 首字节之前那段空白是真实存在的，别装作一问就有回应 */
   .await { display: flex; align-items: center; gap: 5px; padding: 4px 0; font: var(--w-reg) var(--font-small) var(--mono); color: var(--ghost) }
@@ -1280,6 +1284,11 @@
   .image-thumb img { display: block; width: 100%; height: 100%; object-fit: cover }
   .image-thumb:hover { border-color: color-mix(in srgb, var(--net) 62%, var(--hair)) }
   .image-thumb:focus-visible, .view-image-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+  .image-thumb-missing {
+    display: flex; align-items: center; justify-content: center;
+    border-style: dashed; cursor: default; box-shadow: none;
+    color: var(--ghost); font: var(--w-reg) var(--font-caption-plus) var(--mono);
+  }
   .view-image-result { display: grid; gap: 3px; min-width: 0 }
   .view-image-main { display: flex; align-items: center; min-width: 0; gap: 7px }
   .view-image-link {

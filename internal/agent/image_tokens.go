@@ -30,6 +30,20 @@ type imageTokenCacheKey struct {
 
 var imageTokenEstimateCache sync.Map
 
+// messagesImageCount counts the images one request would carry. A gateway
+// rejects a request past its own cap (Cloudflare: 32), so the count is what
+// decides a fold, not the tokens they cost.
+func messagesImageCount(msgs []provider.Message) int {
+	total := 0
+	for _, m := range msgs {
+		if m.LocalOnly {
+			continue
+		}
+		total += len(m.Images)
+	}
+	return total
+}
+
 func messagesImageInputTokens(msgs []provider.Message) int {
 	total := 0
 	for _, m := range msgs {

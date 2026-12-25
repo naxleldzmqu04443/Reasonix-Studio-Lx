@@ -84,6 +84,7 @@ function EditConn({
     // Explicitly unchecking clears the field in ProviderModelDialog.
     const customCompaction = draft.customCompaction || draft.compactionRatio.trim() !== "";
     const compactRatio = customCompaction ? Number(draft.compactionRatio) || 0 : 0;
+    const compactImageLimit = Number(draft.compactImageLimit) || 0;
     const nextModels = models.includes(draft.model) ? models : [draft.model, ...models];
     const nextPicked = picked.includes(draft.model) ? picked : [...picked, draft.model];
     const nextVision = draft.vision
@@ -100,6 +101,7 @@ function EditConn({
         contextWindow,
         maxOutputTokens,
         compactRatio,
+        compactImageLimit,
         compactionEffort: draft.compactionEffort,
         customCompaction,
         vision: draft.vision,
@@ -112,6 +114,7 @@ function EditConn({
         contextWindow: saved.contextWindow ?? 0,
         maxOutputTokens: saved.maxOutputTokens ?? 0,
         compactRatio: saved.customCompaction ? saved.compactRatio ?? 0 : 0,
+        compactImageLimit: saved.compactImageLimit ?? 0,
         compactionEffort: saved.compactionEffort ?? "",
         efforts: limits[draft.model]?.efforts,
       };
@@ -217,6 +220,7 @@ function EditConn({
           maxOutputTokens: limits[modelDialog]?.maxOutputTokens ? String(limits[modelDialog].maxOutputTokens) : "",
           customCompaction: Boolean(limits[modelDialog]?.compactRatio),
           compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
+          compactImageLimit: limits[modelDialog]?.compactImageLimit ? String(limits[modelDialog].compactImageLimit) : "",
           compactionEffort: limits[modelDialog]?.compactionEffort ?? "",
           vision: vision.includes(modelDialog) }}
         efforts={limits[modelDialog]?.efforts ?? entry.efforts}

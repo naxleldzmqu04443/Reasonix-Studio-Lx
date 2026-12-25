@@ -55,7 +55,12 @@ const app = {
     const path = await invoke("save-bytes", `${name}.zip`, await response.arrayBuffer());
     return { path, required };
   },
-  OpenImagePreview: async (runtimeId, path) => invoke("image-preview", await attachmentData(runtimeId, path)),
+  OpenImagePreview: async (runtimeId, path) => invoke("image-preview", { dataURL: await attachmentData(runtimeId, path), path }),
+  OnImageQuote: (callback) => {
+    const listener = (_event, path) => callback(path);
+    ipcRenderer.on("reasonix:image-quote", listener);
+    return () => ipcRenderer.removeListener("reasonix:image-quote", listener);
+  },
   CopyImage: async (runtimeId, path) => invoke("image-copy", await attachmentData(runtimeId, path)),
   NotifyCompletion: (title) => invoke("notify", title),
   SetUnreadCount: (count) => invoke("unread", count),

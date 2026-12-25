@@ -218,15 +218,24 @@ func IsConnReset(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-// IsRetryableFailure reports whether repeating the same model request can
-// plausibly succeed after the current turn has stopped. Authentication,
-// request-shape, and other permanent 4xx failures are deliberately excluded.
+// IsRetryableFailure reports whether the failed turn should stay continuable —
+// whether pressing Continue can plausibly get the same request through. Every
+// provider 4xx/5xx counts: relays and busy backends answer 400/402/422 (and
+// sometimes 401/403) while rate-limiting or under transient upstream load, and
+// a manual retry is far cheaper than making the user retype the turn.
 func IsRetryableFailure(err error) bool {
 	if IsStreamInterrupted(err) || IsConnReset(err) {
 		return true
 	}
 	var apiErr *APIError
-	return errors.As(err, &apiErr) && RetryableStatus(apiErr.Status)
+	if errors.As(err, &apiErr) {
+		return apiErr.Status >= 400 && apiErr.Status <= 599
+	}
+	var authErr *AuthError
+	if errors.As(err, &authErr) {
+		return authErr.Status >= 400 && authErr.Status <= 599
+	}
+	return false
 }
 
 func backoffDelay(attempt int, retryAfter time.Duration) time.Duration {

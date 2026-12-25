@@ -130,13 +130,27 @@ func providerBodyReason(body string) string {
 	}
 	var parsed struct {
 		Error struct {
-			Message string `json:"message"`
+			Message  string `json:"message"`
+			Metadata struct {
+				Raw          string `json:"raw"`
+				ProviderName string `json:"provider_name"`
+			} `json:"metadata"`
 		} `json:"error"`
 		BaseResp struct {
 			StatusMsg string `json:"status_msg"`
 		} `json:"base_resp"`
 	}
 	if json.Unmarshal([]byte(body), &parsed) == nil {
+		// OpenRouter 把上游的拒绝压成一句 "Provider returned error"，真正的
+		// 原因只在 error.metadata.raw 里 —— 少了它，400 无从排查。
+		if raw := strings.TrimSpace(parsed.Error.Metadata.Raw); raw != "" {
+			if reason := upstreamRawReason(raw); reason != "" {
+				if name := strings.TrimSpace(parsed.Error.Metadata.ProviderName); name != "" {
+					return clampRunes(name+": "+reason, 800)
+				}
+				return clampRunes(reason, 800)
+			}
+		}
 		switch {
 		case parsed.Error.Message != "":
 			return clampRunes(parsed.Error.Message, 800)
@@ -145,6 +159,27 @@ func providerBodyReason(body string) string {
 		}
 	}
 	return clampRunes(body, 800)
+}
+
+// upstreamRawReason reads the message out of the upstream body OpenRouter keeps
+// in error.metadata.raw. In practice that is an OpenAI-shaped body; anything
+// else is returned verbatim so the text still reaches the screen.
+func upstreamRawReason(raw string) string {
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal([]byte(raw), &parsed) == nil {
+		switch {
+		case parsed.Error.Message != "":
+			return parsed.Error.Message
+		case parsed.Message != "":
+			return parsed.Message
+		}
+	}
+	return raw
 }
 
 func clampRunes(s string, max int) string {

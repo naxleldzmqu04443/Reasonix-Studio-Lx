@@ -101,7 +101,6 @@ export function CompactionRatio({ port, onChanged }: { port: AgentPort; onChange
       </div>
       <div className="cratio-scale"><span>0</span><span>0.10</span><span>0.90</span><span>1</span></div>
       <div className="cratio-foot">
-        <span>{t("灰色区间不可选，滑杆按完整 0–1 比例显示")}</span>
         <span className="current">{t("当前 {ratio} · {percent}%", { ratio: shown.toFixed(2), percent: String(Math.round(shown * 100)) })}</span>
       </div>
       <div className="cratio-actions">

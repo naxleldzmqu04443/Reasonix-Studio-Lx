@@ -56,6 +56,8 @@ export interface ProviderModelLimits {
   maxOutputTokens?: number;
   // Absent means this model inherits the global agent.compact_ratio.
   compactRatio?: number;
+  // Absent means this model inherits the global agent.compact_image_limit.
+  compactImageLimit?: number;
   compactionEffort?: string;
   efforts?: string[];
 }

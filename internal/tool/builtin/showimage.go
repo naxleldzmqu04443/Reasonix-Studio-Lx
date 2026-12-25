@@ -56,20 +56,14 @@ func (s showImage) ExecuteWithDisplayArtifact(ctx context.Context, args json.Raw
 	if !info.Mode().IsRegular() {
 		return "", "", fmt.Errorf("%s is not a regular image file", rp.DisplayPath)
 	}
-	if info.Size() > viewImageMaxBytes {
-		return "", "", fmt.Errorf("image exceeds 3 MiB limit")
-	}
 	f, err := os.Open(rp.Path)
 	if err != nil {
 		return "", "", fmt.Errorf("read %s: %s", rp.DisplayPath, rp.ErrorText(err))
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, viewImageMaxBytes+1))
+	data, err := io.ReadAll(f)
 	if err != nil {
 		return "", "", fmt.Errorf("read %s: %s", rp.DisplayPath, rp.ErrorText(err))
-	}
-	if len(data) > viewImageMaxBytes {
-		return "", "", fmt.Errorf("image exceeds 3 MiB limit")
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {

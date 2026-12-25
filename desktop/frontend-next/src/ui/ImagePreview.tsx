@@ -190,6 +190,15 @@ export function ImagePreviewProvider({ port, active, imageInputEnabled = true, i
     queued,
     consume() { setQueued([]); },
   }), [port, queued, imageInputEnabled]);
+  // A preview window can quote the picture back into this conversation; the
+  // shell forwards it here because only the composer owns the queued chips.
+  const quoteRef = useRef(quoteValue.quote);
+  quoteRef.current = quoteValue.quote;
+  useEffect(() => {
+    const bind = (window as unknown as { go?: { main?: { App?: { OnImageQuote?: (cb: (path: string) => void) => () => void } } } }).go?.main?.App?.OnImageQuote;
+    if (!bind) return;
+    return bind((path: string) => { void quoteRef.current(path, 0, path.split(/[\\/]/).pop()); });
+  }, []);
   return (
     <PreviewContext.Provider value={value}>
       <ImageQuoteContext.Provider value={quoteValue}>
@@ -222,6 +231,8 @@ function ImagePreviewWindow({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [natural, setNatural] = useState({ width: 0, height: 0 });
   const [zoomVisible, setZoomVisible] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const imageIndex = useImageOccurrence(win.path, `preview:${win.id}`);
   const viewport = useRef<HTMLDivElement>(null);
   const zoomTimer = useRef<number | undefined>(undefined);
 
@@ -322,6 +333,7 @@ function ImagePreviewWindow({
           data-pan={pannable.x > 0 || pannable.y > 0 ? "" : undefined}
           onWheel={onWheel}
           onPointerDown={beginPan}
+          onContextMenu={(event) => { event.preventDefault(); setMenu(contextMenuAt(event)); }}
         >
           {!src && !error && <span className="image-preview-loading">{t("正在加载图片…")}</span>}
           {error && <span className="image-preview-error">{error}</span>}
@@ -329,23 +341,45 @@ function ImagePreviewWindow({
           <span className="image-preview-zoom" data-show={zoomVisible ? "" : undefined}>{Math.round(zoom * 100)}%</span>
         </div>
       )}
+      {menu && <ImageContextMenu port={port} path={win.path} name={win.title || fileName(win.path)} src={src} refIndex={imageIndex} position={menu} onClose={() => setMenu(null)} />}
     </section>
   );
 }
 
-export function ImageThumbnail({ path, occurrenceKey, name, imageIndex, previewOnly = false }: { path: string; occurrenceKey?: string; name?: string; imageIndex?: number; previewOnly?: boolean }) {
-  const open = useImagePreview();
-  const port = useContext(ThumbnailPortContext);
+// A reopened session asks for dozens of previews at once; one dropped request
+// used to leave that picture blank for good. Retry twice, then say so instead
+// of rendering nothing at all.
+function useThumbnailData(port: AgentPort | null, path: string) {
   const [src, setSrc] = useState("");
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const occurrence = useImageOccurrence(path, occurrenceKey || `user:${path}`, imageIndex, !previewOnly);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!port) return;
     let live = true;
-    void previewData(port, path).then((dataUrl) => { if (live) setSrc(dataUrl); }).catch(() => {});
-    return () => { live = false; };
+    let tries = 0;
+    let timer = 0;
+    setFailed(false);
+    const load = () => {
+      void previewData(port, path)
+        .then((dataUrl) => { if (live) { setSrc(dataUrl); setFailed(false); } })
+        .catch(() => {
+          if (!live) return;
+          if (tries >= 2) { setFailed(true); return; }
+          tries += 1;
+          timer = window.setTimeout(load, 400 * tries);
+        });
+    };
+    load();
+    return () => { live = false; window.clearTimeout(timer); };
   }, [path, port]);
-  if (!src) return null;
+  return { src, failed };
+}
+export function ImageThumbnail({ path, occurrenceKey, name, imageIndex, previewOnly = false }: { path: string; occurrenceKey?: string; name?: string; imageIndex?: number; previewOnly?: boolean }) {
+  const open = useImagePreview();
+  const port = useContext(ThumbnailPortContext);
+  const { src, failed } = useThumbnailData(port, path);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const occurrence = useImageOccurrence(path, occurrenceKey || `user:${path}`, imageIndex, !previewOnly);
+  if (!src) return failed ? <span className="image-thumb image-thumb-missing" title={t("图片加载失败")}>{t("图片加载失败")}</span> : null;
   return (
     <>
       <button
@@ -395,17 +429,11 @@ export function ViewImageLink({ path, displayPath, detail, occurrenceKey }: { pa
 export function ShowImageThumbnail({ path, displayPath, detail, occurrenceKey }: { path: string; displayPath?: string; detail?: string; occurrenceKey?: string }) {
   const open = useImagePreview();
   const port = useContext(ThumbnailPortContext);
-  const [src, setSrc] = useState("");
+  const { src, failed } = useThumbnailData(port, path);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const info = viewImageDetail(detail, displayPath || path);
   const imageIndex = useImageOccurrence(path, occurrenceKey || `show:${path}`);
-  useEffect(() => {
-    if (!port) return;
-    let live = true;
-    void previewData(port, path).then((dataUrl) => { if (live) setSrc(dataUrl); }).catch(() => {});
-    return () => { live = false; };
-  }, [path, port]);
-  if (!src) return null;
+  if (!src) return failed ? <span className="show-image-thumb image-thumb-missing" title={t("图片加载失败")}>{t("图片加载失败")}</span> : null;
   return (
     <div className="show-image-result">
       <button className="show-image-thumb" onClick={() => open?.({ path, title: info.name })} onContextMenu={(event) => {

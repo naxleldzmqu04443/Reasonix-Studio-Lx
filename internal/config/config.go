@@ -1338,6 +1338,10 @@ type AgentConfig struct {
 	ToolResultSnipRatio float64 `toml:"tool_result_snip_ratio"`
 	CompactRatio        float64 `toml:"compact_ratio"`
 	CompactForceRatio   float64 `toml:"compact_force_ratio"`
+	// CompactImageLimit caps how many images one provider request may carry.
+	// Zero uses the built-in default (32): a gateway rejects the whole request
+	// past its own limit, so a fold is forced when the count reaches it.
+	CompactImageLimit int `toml:"compact_image_limit"`
 	// ContextEditing is retired; native tool clearing is no longer an auto path.
 	ContextEditing string `toml:"context_editing"`
 	// Keep controls which compactable messages stay verbatim beyond the current
@@ -1488,6 +1492,9 @@ type ProviderModelOverride struct {
 	// the global setting; a stored override is constrained to 0.10–0.90.
 	CompactRatio     float64 `toml:"compact_ratio"`
 	CompactionEffort string  `toml:"compaction_effort"`
+	// CompactImageLimit overrides agent.compact_image_limit for this model.
+	// Zero inherits the global setting.
+	CompactImageLimit int `toml:"compact_image_limit"`
 }
 
 // ModelList returns the models this provider exposes: the explicit `models` list,
@@ -1574,6 +1581,17 @@ func (e *ProviderEntry) EffectiveCompactRatio(fallback float64) (float64, bool) 
 	if e != nil {
 		if ov, ok := e.modelOverrideForModel(e.Model); ok && ov.CompactRatio >= 0.1 && ov.CompactRatio <= 0.9 {
 			return ov.CompactRatio, true
+		}
+	}
+	return fallback, false
+}
+
+// EffectiveCompactImageLimit returns the model override when one is configured
+// and otherwise the global agent limit.
+func (e *ProviderEntry) EffectiveCompactImageLimit(fallback int) (int, bool) {
+	if e != nil {
+		if ov, ok := e.modelOverrideForModel(e.Model); ok && ov.CompactImageLimit > 0 {
+			return ov.CompactImageLimit, true
 		}
 	}
 	return fallback, false

@@ -165,6 +165,7 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 		ContextWindow    int     `json:"contextWindow"`
 		MaxOutputTokens  int     `json:"maxOutputTokens"`
 		CompactRatio     float64 `json:"compactRatio"`
+		CompactImageLimit int    `json:"compactImageLimit"`
 		CustomCompaction *bool   `json:"customCompaction"`
 		CompactionEffort *string `json:"compactionEffort"`
 		Vision           bool    `json:"vision"`
@@ -233,6 +234,7 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 	override.ContextWindow = body.ContextWindow
 	override.MaxOutputTokens = body.MaxOutputTokens
 	override.CompactRatio = body.CompactRatio
+	override.CompactImageLimit = body.CompactImageLimit
 	if body.CompactionEffort != nil {
 		level, err := normalizeCompactionEffort(entry, model, *body.CompactionEffort)
 		if err != nil {
@@ -241,7 +243,7 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 		}
 		override.CompactionEffort = level
 	}
-	if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.CompactionEffort == "" &&
+	if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.CompactImageLimit == 0 && override.CompactionEffort == "" &&
 		override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
 		delete(entry.ModelOverrides, model)
 	} else {
@@ -269,8 +271,9 @@ func (s *Server) editProviderModel(w http.ResponseWriter, r *http.Request) {
 		"model":            model,
 		"contextWindow":    override.ContextWindow,
 		"maxOutputTokens":  override.MaxOutputTokens,
-		"compactRatio":     override.CompactRatio,
-		"compactionEffort": override.CompactionEffort,
+		"compactRatio":      override.CompactRatio,
+		"compactImageLimit": override.CompactImageLimit,
+		"compactionEffort":  override.CompactionEffort,
 		"customCompaction": customCompaction,
 		"vision":           body.Vision,
 	})
@@ -349,7 +352,7 @@ func applyProviderCompatibility(entry *config.ProviderEntry, contextWindow, maxO
 			override.CompactRatio = 0
 			override.CompactionEffort = ""
 		}
-		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.CompactionEffort == "" && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
+		if override.ContextWindow == 0 && override.MaxOutputTokens == 0 && override.CompactRatio == 0 && override.CompactImageLimit == 0 && override.CompactionEffort == "" && override.Vision == nil && override.ReasoningProtocol == "" && len(override.SupportedEfforts) == 0 && override.DefaultEffort == "" {
 			delete(entry.ModelOverrides, model)
 		} else {
 			entry.ModelOverrides[model] = override

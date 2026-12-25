@@ -14,6 +14,10 @@ export function Compactions({ ctx }: { ctx: ContextBreakdown | null }) {
         {t("会话压缩次数")}
         <span className="c">{ctx.compactionCount || 0}</span>
       </div>
+      <div className="lbl">
+        {t("单次请求图片数量")}
+        <span className="c">{ctx.imageCount || 0}</span>
+      </div>
     </div>
   );
 }

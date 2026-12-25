@@ -199,8 +199,12 @@ class BrowserManager {
   }
 
   layoutPopout(tab) {
+    if (!tab.popout || tab.popout.isDestroyed()) return;
     const [width, height] = tab.popout.getContentSize();
     const top = POPUP_BAR_HEIGHT + (tab.certificateError ? POPUP_ERROR_HEIGHT : 0);
+    // Nothing else re-attaches a popout: a tab detached by a capture or by a
+    // dock round trip stays hidden and the window paints its own background.
+    this.attach(tab.popout, tab, "popout");
     tab.view.setBounds({ x: 0, y: top, width, height: Math.max(1, height - top) });
     tab.view.setVisible(true);
   }
@@ -403,12 +407,30 @@ class BrowserManager {
     return host;
   }
 
+  // A minimised or hidden window stops producing frames, so capturePage answers
+  // UnknownVizError there. Page.captureScreenshot rides the renderer instead: it
+  // needs no visible window and puts nothing on screen.
+  async captureViaCDP(webContents) {
+    const dbg = webContents.debugger;
+    const attached = dbg.isAttached();
+    if (!attached) dbg.attach("1.3");
+    try {
+      const shot = await dbg.sendCommand("Page.captureScreenshot", { format: "jpeg", quality: 80, fromSurface: true, captureBeyondViewport: false });
+      if (!shot || !shot.data) throw new Error("Electron returned an empty browser capture");
+      return shot.data;
+    } finally {
+      if (!attached) { try { dbg.detach(); } catch { /* the target may already be gone */ } }
+    }
+  }
+
   async captureNow(target) {
     const tab = this.require(target);
     if (tab.owner) {
-      const image = await tab.view.webContents.capturePage(undefined, { stayHidden: true, stayAwake: false });
-      if (image.isEmpty()) throw new Error("Electron returned an empty browser capture");
-      return image.toJPEG(80).toString("base64");
+      try {
+        const image = await tab.view.webContents.capturePage(undefined, { stayHidden: true, stayAwake: false });
+        if (!image.isEmpty()) return image.toJPEG(80).toString("base64");
+      } catch { /* fall through to the renderer-side capture */ }
+      return await this.captureViaCDP(tab.view.webContents);
     }
     const host = this.ensureCaptureWindow();
     try {
@@ -419,9 +441,11 @@ class BrowserManager {
       // unfocused and absent from the taskbar.
       host.showInactive();
       await new Promise((resolve) => setTimeout(resolve, 50));
-      const image = await tab.view.webContents.capturePage(undefined, { stayHidden: false, stayAwake: false });
-      if (image.isEmpty()) throw new Error("Electron returned an empty browser capture");
-      return image.toJPEG(80).toString("base64");
+      try {
+        const image = await tab.view.webContents.capturePage(undefined, { stayHidden: false, stayAwake: false });
+        if (!image.isEmpty()) return image.toJPEG(80).toString("base64");
+      } catch { /* the off-screen host can miss frames too; the renderer still answers */ }
+      return await this.captureViaCDP(tab.view.webContents);
     } finally {
       this.detach(tab);
       if (!host.isDestroyed()) host.hide();
@@ -473,6 +497,11 @@ class BrowserManager {
     tab.popout = popup;
     const layout = () => this.layoutPopout(tab);
     popup.on("resize", layout);
+    // 窗口从最小化或别的窗口后面回来时，view 仍是 hidden，内容区只剩窗口底色；
+    // 重新 layout 一次才会把它挂回去并显示出来。
+    popup.on("show", layout);
+    popup.on("restore", layout);
+    popup.on("focus", layout);
     popup.on("close", (event) => {
       if (!tab.popout) return;
       event.preventDefault();

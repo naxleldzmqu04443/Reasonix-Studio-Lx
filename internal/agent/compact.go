@@ -22,6 +22,7 @@ const (
 	checkpointCeilingRatio       = 0.40      // post-fold target as a fraction of the trigger
 	recentTailBudgetRatio        = 0.10      // recent verbatim tail as a fraction of the trigger
 	summaryOutputMaxTokens       = 16 * 1024 // max digest output; further clipped by remaining candidate space
+	defaultCompactImageLimit     = 32        // images one provider request may carry; gateways reject the rest
 	minRecentKeep                = 2         // never keep fewer recent messages than this
 	minCompactMessages           = 2         // skip compaction below this many compactable messages
 	fallbackTokPerChar           = 0.25      // ~4 chars/token, used before any usage is available to calibrate

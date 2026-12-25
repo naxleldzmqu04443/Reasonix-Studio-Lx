@@ -139,6 +139,19 @@ func TestExplainError(t *testing.T) {
 		t.Errorf("500 without a body = %q, want exactly the localized message", bare.Error())
 	}
 
+	// OpenRouter 把上游的拒绝压成一句 "Provider returned error"，真正的原因只写在
+	// error.metadata.raw 里；只读 message 时 400 无从排查。
+	openRouter := explainError(&provider.APIError{
+		Provider: "OpenRouter",
+		Status:   400,
+		Body:     `{"error":{"message":"Provider returned error","code":400,"metadata":{"raw":"{\"error\":{\"message\":\"Invalid image format\",\"type\":\"invalid_request_error\"}}","provider_name":"DeepSeek"}}}`,
+	})
+	for _, want := range []string{i18n.M.ProviderErrBadRequest, "DeepSeek", "Invalid image format"} {
+		if !strings.Contains(openRouter.Error(), want) {
+			t.Errorf("OpenRouter 400 = %q, want %q", openRouter.Error(), want)
+		}
+	}
+
 	interrupted := explainError(&provider.StreamInterruptedError{Err: io.ErrUnexpectedEOF})
 	if !strings.Contains(interrupted.Error(), "model stream interrupted") || !strings.Contains(interrupted.Error(), "continue") {
 		t.Errorf("stream interruption should be actionable, got %q", interrupted.Error())

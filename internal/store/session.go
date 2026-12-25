@@ -31,7 +31,8 @@ func IsSessionTranscriptName(name string) bool {
 		!strings.HasSuffix(name, ".events.jsonl") &&
 		!strings.HasSuffix(name, ".conflicts.jsonl") &&
 		!strings.HasSuffix(name, ".guardian.jsonl") &&
-		!strings.HasSuffix(name, ".wire.jsonl")
+		!strings.HasSuffix(name, ".wire.jsonl") &&
+		!strings.HasSuffix(name, ".context-archives.jsonl")
 }
 
 // IsSubagentTranscriptName reports a flat legacy subagent transcript, which the
@@ -63,6 +64,28 @@ func SessionContext(sessionPath string) string {
 		return ""
 	}
 	return sessionStem(sessionPath) + ".context.json"
+}
+
+// SessionRuntimeState is the session-owned runtime floor (<id>.runtime.json):
+// totals that must not shrink when the transcript is rewound — work duration.
+func SessionRuntimeState(sessionPath string) string {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return ""
+	}
+	return sessionStem(sessionPath) + ".runtime.json"
+}
+
+// SessionContextArchives is the append-only projection archive
+// (<id>.context-archives.jsonl). One line per projection a compaction commit
+// installed, so a conversation rewind can restore the fold that was live at
+// that point instead of dropping to the raw canonical transcript.
+func SessionContextArchives(sessionPath string) string {
+	sessionPath = strings.TrimSpace(sessionPath)
+	if sessionPath == "" {
+		return ""
+	}
+	return sessionStem(sessionPath) + ".context-archives.jsonl"
 }
 
 // SessionScheduleState is the durable reminder set owned by one conversation.
@@ -302,6 +325,8 @@ func SessionSidecarFiles(sessionPath string) []string {
 		SessionConflictLog(sessionPath),
 		SessionRecoveryState(sessionPath),
 		SessionContext(sessionPath),
+		SessionContextArchives(sessionPath),
+		SessionRuntimeState(sessionPath),
 		SessionScheduleState(sessionPath),
 	}
 }

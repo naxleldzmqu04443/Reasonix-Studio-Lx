@@ -420,6 +420,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	}
 	// A model-level ratio overrides the global setting; zero/absent inherits it.
 	compactRatio, _ := entry.EffectiveCompactRatio(cfg.Agent.CompactRatio)
+	compactImageLimit, _ := entry.EffectiveCompactImageLimit(cfg.Agent.CompactImageLimit)
 	if opts.EffortOverride != nil {
 		entry.Effort = *opts.EffortOverride
 		if entry.Kind == "anthropic" && strings.TrimSpace(entry.Effort) != "" && strings.TrimSpace(entry.Thinking) == "" {
@@ -899,6 +900,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 			RecentKeep:        cfg.Agent.RecentKeep,
 			CompactionBudgets: compactionBudgets(cfg),
 			CompactRatio:      compactRatio,
+			CompactImageLimit: compactImageLimit,
 			ContextEditing:    cfg.Agent.ContextEditing,
 			ArchiveDir:        config.ArchiveDir(),
 			KeepPolicy:        keepPolicy,
@@ -1058,6 +1060,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		CapabilityAudit:              capAudit,
 		ContextWindow:                entry.ContextWindow,
 		CompactRatio:                 compactRatio,
+		CompactImageLimit:            compactImageLimit,
 		CompactionProvider:           compactionProv,
 		ContextEditing:               cfg.Agent.ContextEditing,
 		RecentKeep:                   cfg.Agent.RecentKeep,

@@ -127,6 +127,7 @@ export function AddProvider({
       contextWindow: Number(draft.contextWindow) || 0,
       maxOutputTokens: Number(draft.maxOutputTokens) || 0,
       compactRatio: draft.customCompaction ? Number(draft.compactionRatio) || 0 : 0,
+      compactImageLimit: Number(draft.compactImageLimit) || 0,
       compactionEffort: draft.compactionEffort,
     } }));
     setVision((cur) => draft.vision ? [...new Set([...cur, draft.model])] : cur.filter((m) => m !== draft.model));
@@ -230,6 +231,7 @@ export function AddProvider({
               maxOutputTokens: limits[modelDialog]?.maxOutputTokens ? String(limits[modelDialog].maxOutputTokens) : "",
               customCompaction: Boolean(limits[modelDialog]?.compactRatio),
               compactionRatio: limits[modelDialog]?.compactRatio ? String(limits[modelDialog].compactRatio) : "",
+              compactImageLimit: limits[modelDialog]?.compactImageLimit ? String(limits[modelDialog].compactImageLimit) : "",
               compactionEffort: limits[modelDialog]?.compactionEffort ?? "",
           vision: vision.includes(modelDialog) }}
             efforts={probe?.efforts}

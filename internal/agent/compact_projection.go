@@ -497,6 +497,38 @@ func (a *Agent) visibleInputForFold(state CompactionState, canonical []provider.
 	return canonical, false
 }
 
+// limitTailImages keeps the newest images in the uncompressed tail and turns
+// the older ones into the same placeholder compaction uses.
+func limitTailImages(msgs []provider.Message, limit int) []provider.Message {
+	if limit <= 0 {
+		return msgs
+	}
+	total := messagesImageCount(msgs)
+	if total <= limit {
+		return msgs
+	}
+	out := make([]provider.Message, len(msgs))
+	copy(out, msgs)
+	drop := total - limit
+	for i := range out {
+		if drop == 0 {
+			break
+		}
+		n := len(out[i].Images)
+		if n == 0 {
+			continue
+		}
+		if n <= drop {
+			out[i] = withoutHistoricalImagePayload(out[i])
+			drop -= n
+			continue
+		}
+		out[i].Images = out[i].Images[n-drop:]
+		drop = 0
+	}
+	return out
+}
+
 func checkpointProjectionMessages(msgs []provider.Message, head int, kept, bodySuffix []provider.Message, summary string) []provider.Message {
 	projMsgs := make([]provider.Message, 0, head+1+len(kept)+len(bodySuffix))
 	projMsgs = append(projMsgs, withoutHistoricalImagePayloads(msgs[:head])...)
@@ -513,6 +545,9 @@ func (a *Agent) foldedProjection(state CompactionState, projected bool, msgs, ke
 	if projected && boundary.BodySuffixFrom < len(body) {
 		suffix = body[boundary.BodySuffixFrom:]
 	}
+	// 尾部按 token 预算留，图片只占 256 token 一张，一个便宜的尾部仍然可能
+	// 带着超过网关上限的图片数：那样这次折叠就白做了。
+	suffix = limitTailImages(suffix, a.compactImageLimit)
 	return checkpointProjectionMessages(msgs, head, kept, suffix, summary), boundary
 }
 

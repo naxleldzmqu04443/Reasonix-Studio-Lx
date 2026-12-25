@@ -109,6 +109,81 @@ func (a *Agent) InvalidateProjection() {
 	}
 }
 
+// RestoreProjectionAt installs the archived projection whose covered prefix
+// reaches furthest without passing total. A rewind that lands after a fold
+// keeps that fold; only a truncation that cuts into every archive falls back
+// to dropping the projection.
+func (a *Agent) RestoreProjectionAt(total int) {
+	if a == nil {
+		return
+	}
+	a.sess.compactionMu.Lock()
+	path := a.sess.path
+	current := a.sess.compactionState
+	a.sess.compactionMu.Unlock()
+	// 丢弃之前先把当前投影存档：撤销回退要靠这一份把它找回来。
+	if path != "" && len(current.Projection.Messages) > 0 && current.Projection.CoveredCount > 0 {
+		archives := LoadCompactionArchives(path)
+		last := CompactionState{}
+		if len(archives) > 0 {
+			last = archives[len(archives)-1]
+		}
+		if last.Projection.CoveredCount != current.Projection.CoveredCount ||
+			last.Projection.SummaryHash != current.Projection.SummaryHash {
+			if err := ArchiveCompactionState(path, current); err != nil {
+				slog.Warn("agent: archive context projection", "err", err)
+			}
+		}
+	}
+	snap := a.snapshotForProjection()
+	best, ok := pickArchiveProjection(LoadCompactionArchives(path), total, snap.msgs, snap.fingerprint)
+	if !ok {
+		a.InvalidateProjection()
+		return
+	}
+	// The transcript was rewritten, so the archived TranscriptVersion no longer
+	// matches even though the covered prefix does. Stamp the current version:
+	// projectionCoversTail trusts CoveredPrefixHash above all else.
+	best.TranscriptVersion = snap.version
+	best.Projection.TranscriptVersion = snap.version
+	best.PromptCacheKey = a.currentPromptCacheKey()
+	// 请求次数是会话累计量，不随回退走：拿当前值盖掉存档里的旧值。
+	best.RequestCount = int(a.sess.requestCount.Load())
+	a.sess.compactionMu.Lock()
+	a.sess.compactionState = best
+	a.sess.compactionMu.Unlock()
+	if err := a.persistCompactionStateLocked(); err != nil {
+		slog.Warn("agent: persist restored projection", "err", err)
+	}
+}
+
+// pickArchiveProjection returns the archive whose covered prefix reaches
+// furthest without passing total. The covered prefix hash must still match the
+// canonical transcript: an archive whose folded region was rewritten is not a
+// fold of this conversation any more. Ties keep the later entry, which is the
+// newer fold over the same prefix.
+func pickArchiveProjection(archives []CompactionState, total int, msgs []provider.Message, fingerprint func([]provider.Message, int) string) (CompactionState, bool) {
+	var best CompactionState
+	found := false
+	for _, st := range archives {
+		n := st.Projection.CoveredCount
+		if n <= 0 || n > total || len(st.Projection.Messages) == 0 {
+			continue
+		}
+		if found && n < best.Projection.CoveredCount {
+			continue
+		}
+		if st.Projection.CoveredPrefixHash == "" {
+			continue
+		}
+		if fingerprint != nil && fingerprint(msgs, n) != st.Projection.CoveredPrefixHash {
+			continue
+		}
+		best, found = st, true
+	}
+	return best, found
+}
+
 // LoadProjectionSidecar loads the context sidecar into the agent. Corrupt or
 // incompatible state is dropped so the next request rebuilds from canonical.
 // Sidecars whose PromptCacheKey does not match the current agent lineage are

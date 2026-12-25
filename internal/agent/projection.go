@@ -38,6 +38,10 @@ const (
 	CompactionTriggerOverflow = "overflow"
 	CompactionTriggerSnip     = "snip"
 	CompactionTriggerTool     = "tool"
+	// CompactionTriggerImages fires when one request would carry more images
+	// than the configured limit — gateways reject the whole request past their
+	// own cap, so the count has to be folded back under it.
+	CompactionTriggerImages = "images"
 )
 
 // Compaction mode labels.
@@ -254,6 +258,67 @@ func RemoveCompactionState(sessionPath string) error {
 		return err
 	}
 	return nil
+}
+
+// ContextArchivePath returns the projection archive path for a session
+// transcript. The archive is append-only: one line per installed projection.
+func ContextArchivePath(sessionPath string) string {
+	return store.SessionContextArchives(sessionPath)
+}
+
+// ArchiveCompactionState appends one installed projection to the session's
+// archive. Every fold the session ever had stays reachable, so a rewind can
+// restore the one that still fits the truncated transcript.
+func ArchiveCompactionState(sessionPath string, st CompactionState) error {
+	path := ContextArchivePath(sessionPath)
+	if path == "" {
+		return nil
+	}
+	st.SchemaVersion = compactionStateSchemaCurrent
+	line, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(line); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// LoadCompactionArchives reads every archived projection, oldest first. A
+// malformed line is skipped rather than failing the whole read: the archive is
+// a recovery aid, never the authority for the transcript.
+func LoadCompactionArchives(sessionPath string) []CompactionState {
+	path := ContextArchivePath(sessionPath)
+	if path == "" {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []CompactionState
+	for _, raw := range strings.Split(string(b), "\n") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		var st CompactionState
+		if err := json.Unmarshal([]byte(raw), &st); err != nil {
+			continue
+		}
+		if len(st.Projection.Messages) == 0 || st.Projection.CoveredCount <= 0 {
+			continue
+		}
+		out = append(out, st)
+	}
+	return out
 }
 
 // summaryContentHash fingerprints a compaction summary for projection metadata.

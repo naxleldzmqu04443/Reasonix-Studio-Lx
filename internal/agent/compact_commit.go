@@ -3,6 +3,7 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"reasonix/internal/provider"
@@ -46,7 +47,13 @@ func (a *Agent) commitSummaryProjection(commit summaryProjectionCommit) (Compact
 	}
 	a.sess.checkpointState = "applied"
 	receipt := state.LastReceipt
+	archivePath := a.sess.path
 	a.sess.compactionMu.Unlock()
+	// Keep the fold this commit installed: a later rewind restores the archive
+	// whose covered prefix still fits the truncated transcript.
+	if err := ArchiveCompactionState(archivePath, state); err != nil {
+		slog.Warn("agent: archive context projection", "err", err)
+	}
 	a.recordProjectionState("projection_installed", "summary_commit", state, commit.canonical)
 	a.emitContextMaintenance(receipt)
 	return state, nil

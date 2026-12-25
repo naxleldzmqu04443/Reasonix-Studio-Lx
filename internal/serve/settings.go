@@ -178,6 +178,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	// Sample after external balance work and after checking for active jobs.
 	// An idle client stops polling when the last job leaves the response.
 	sess["runDurationMs"] = s.ctl().SessionWorkDurationMs()
+	if s.ctl().CanContinueResponse() {
+		sess["canContinue"] = true
+	}
 	writeJSON(w, sess)
 }
 

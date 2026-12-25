@@ -56,6 +56,7 @@ func TestSessionSidecarEmptyPath(t *testing.T) {
 		{"inbox", SessionInboxDir},
 		{"cleanup-pending", SessionCleanupPending},
 		{"context", SessionContext},
+		{"context-archives", SessionContextArchives},
 	} {
 		if got := fn.f(""); got != "" {
 			t.Errorf("%s(\"\") = %q, want empty", fn.name, got)
@@ -73,6 +74,7 @@ func TestIsSessionTranscriptName(t *testing.T) {
 		{"session.conflicts.jsonl", false},
 		{"session.guardian.jsonl", false},
 		{"session.wire.jsonl", false},
+		{"session.context-archives.jsonl", false},
 		{"session.guardian.events.jsonl", false},
 		{"session.events.jsonl.damaged", false},
 		{"session.jsonl.meta", false},
@@ -100,6 +102,7 @@ func TestSessionSidecarFiles(t *testing.T) {
 		"/home/u/.reasonix/sessions/abc.conflicts.jsonl",
 		"/home/u/.reasonix/sessions/abc.recovery.json",
 		"/home/u/.reasonix/sessions/abc.context.json",
+		"/home/u/.reasonix/sessions/abc.context-archives.jsonl",
 		"/home/u/.reasonix/sessions/abc.schedule.json",
 	}
 	if len(got) != len(want) {

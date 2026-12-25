@@ -4666,6 +4666,10 @@ func (c *Controller) SessionWorkDurationMs() int64 {
 	if c.schedule != nil {
 		duration += c.schedule.idleWorkDuration()
 	}
+	// 回退会删掉后面的消息，运行时间不该跟着变小：高水位存在 runtime sidecar。
+	if floor := agent.LoadSessionRuntimeFloor(c.SessionPath()); floor > duration {
+		return floor
+	}
 	return duration
 }
 

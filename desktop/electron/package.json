@@ -29,6 +29,7 @@
     "files": [
       "main.cjs",
       "image_preview.cjs",
+      "image_preview_preload.cjs",
       "preload.cjs",
       "browser_manager.cjs",
       "browser_hub.cjs",

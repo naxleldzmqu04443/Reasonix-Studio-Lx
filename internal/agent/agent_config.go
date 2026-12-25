@@ -30,7 +30,11 @@ type agentConfig struct {
 	// checkpoint is installed; recentKeep and archiveDir shape what it keeps.
 	contextWindow int
 	compactRatio  float64
-	recentKeep    int
+	// compactImageLimit caps the images one provider request may carry; a
+	// gateway rejects the whole request past its own limit, so the count is
+	// kept under this one by a fold.
+	compactImageLimit int
+	recentKeep        int
 	archiveDir    string
 	budgets       CompactionBudgets
 	// waitTimeoutHintEnabled mirrors the desktop wait-hint switch; stable for

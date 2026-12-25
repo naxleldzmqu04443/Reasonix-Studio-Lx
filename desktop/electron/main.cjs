@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } = require("electron");
+const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -252,15 +252,21 @@ const wireIPC = () => {
     await fs.promises.writeFile(result.filePath, Buffer.from(content));
     return result.filePath;
   });
-  ipcMain.handle("reasonix:image-copy", (_event, dataURL) => {
+  ipcMain.handle("reasonix:image-copy", async (_event, dataURL) => {
     const image = nativeImage.createFromDataURL(String(dataURL));
     if (image.isEmpty()) return false;
-    clipboard.writeImage(image);
+    // Electron 45 dropped clipboard.writeImage for the W3C-style write():
+    // one ClipboardItem per call, carrying a Blob of the same MIME type.
+    await clipboard.write([new ClipboardItem({ "image/png": new Blob([image.toPNG()], { type: "image/png" }) })]);
     return true;
   });
-  ipcMain.handle("reasonix:image-preview", async (event, dataURL) => {
-    const source = String(dataURL);
+  ipcMain.handle("reasonix:image-preview", async (event, payload) => {
+    // The dock passes { dataURL, path } so the window can offer copy/quote;
+    // a bare data URL string still opens the same window.
+    const source = typeof payload === "string" ? payload : String(payload?.dataURL || "");
+    const imagePath = typeof payload === "string" ? "" : String(payload?.path || "");
     if (!source.startsWith("data:image/")) return false;
+    const previewTitle = imagePath ? path.basename(imagePath) : "Reasonix Image Preview";
     const preview = new BrowserWindow({
       // The old Windows host used WS_EX_APPWINDOW without an owner: Explorer
       // grouped it under Reasonix, but minimize/restore stayed native. An
@@ -271,17 +277,46 @@ const wireIPC = () => {
       height: 720,
       minWidth: 360,
       minHeight: 260,
-      title: "Reasonix Image Preview",
+      title: previewTitle,
       backgroundColor: "#101319",
       autoHideMenuBar: true,
       show: false,
       skipTaskbar: false,
       minimizable: true,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        preload: path.join(__dirname, "image_preview_preload.cjs"),
+        additionalArguments: [`--reasonix-image-preview-path=${imagePath}`],
+      },
     });
     const html = imagePreviewHTML(source);
-    await preview.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const encoded = encodeURIComponent(html);
+    if (encoded.length <= 1500000) {
+      await preview.loadURL(`data:text/html;charset=utf-8,${encoded}`);
+    } else {
+      // Chromium caps a data: URL at 2 MB. A picture bigger than that used to
+      // make loadURL throw, which the renderer read as "no native preview" and
+      // quietly fell back to the in-page window — no toolbar, no context menu.
+      // document.write carries the same HTML over IPC, which has no such cap.
+      await preview.loadURL("about:blank");
+      await preview.webContents.executeJavaScript(
+        `document.open();document.write(${JSON.stringify(html)});document.close();`
+      );
+    }
+    preview.setTitle(previewTitle);
     preview.show();
+    return true;
+  });
+  ipcMain.handle("reasonix:image-preview-copy-text", async (_event, text) => {
+    await clipboard.writeText(String(text || ""));
+    return true;
+  });
+  ipcMain.handle("reasonix:image-preview-quote", (_event, imagePath) => {
+    const target = mainWindow;
+    if (!target || target.isDestroyed()) return false;
+    target.webContents.send("reasonix:image-quote", String(imagePath || ""));
     return true;
   });
   ipcMain.handle("reasonix:notify", (_event, title) => {

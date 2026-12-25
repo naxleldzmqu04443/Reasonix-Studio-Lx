@@ -115,8 +115,21 @@ export function App({ hub }: { hub: HubPort }) {
   const [account, setAccount] = useState<AccountState | null>(null);
   const [pack, setPack] = useState<ThemePack | null>(null);
   const [look, setLook] = useState<Look>({});
-  const [browserMode, setBrowserMode] = useState<"hidden" | "min" | BrowserDockMode>("hidden");
-  const [browserHasTabs, setBrowserHasTabs] = useState(false);
+  // 浏览器面板属于打开它的那个对话：一个对话开浏览器，不该让其它对话跟着改布局。
+  const [browserModes, setBrowserModes] = useState<Record<string, "hidden" | "min" | BrowserDockMode>>({});
+  const [browserTabsByPane, setBrowserTabsByPane] = useState<Record<string, boolean>>({});
+  const browserMode = browserModes[active] ?? "hidden";
+  const browserHasTabs = browserTabsByPane[active] === true;
+  const setBrowserMode = useCallback(
+    (next: "hidden" | "min" | BrowserDockMode | ((cur: "hidden" | "min" | BrowserDockMode) => "hidden" | "min" | BrowserDockMode)) => {
+      setBrowserModes((all) => {
+        const cur = all[active] ?? "hidden";
+        const value = typeof next === "function" ? next(cur) : next;
+        return value === cur ? all : { ...all, [active]: value };
+      });
+    },
+    [active],
+  );
   // The metrics column is the window's, but its contents belong to the focused
   // pane, which renders into it through a portal.
   const [sideHost, setSideHost] = useState<HTMLElement | null>(null);
@@ -127,6 +140,15 @@ export function App({ hub }: { hub: HubPort }) {
   const [drafts, setDrafts] = useState<Record<string, boolean>>({});
   const [unread, setUnread] = useState<Set<string>>(new Set());
   const [pendingSteers, setPendingSteers] = useState<Set<string>>(new Set());
+  // 刚回退过的那一次（当前会话）。有它，顶栏才画「撤销会话回退」；用户接着
+  // 发一条消息就清空 —— 那时默认回退不是误点。
+  const [rewindUndo, setRewindUndo] = useState<{ id: string } | null>(null);
+  // 顶栏撤销成功后 +1：pane 靠这个脉冲重读会话内容。
+  const [rewindPulse, setRewindPulse] = useState(0);
+  // 切到别的会话就作废：那个 transactionId 属于上一个会话。
+  useEffect(() => {
+    setRewindUndo(null);
+  }, [active]);
   // Ephemeral by design: blue means this window has actually sent to the pane.
   // A restored/opened conversation stays grey until its first successful send.
   const [sent, setSent] = useState<Set<string>>(new Set());
@@ -230,6 +252,8 @@ export function App({ hub }: { hub: HubPort }) {
       const next = new Set([...current].filter((id) => open.has(id)));
       return next.size === current.size ? current : next;
     });
+    setBrowserModes((current) => Object.fromEntries(Object.entries(current).filter(([id]) => open.has(id))));
+    setBrowserTabsByPane((current) => Object.fromEntries(Object.entries(current).filter(([id]) => open.has(id))));
   }, [runtimes]);
 
   // One port per pane, held across renders — a fresh instance would resubscribe
@@ -241,18 +265,32 @@ export function App({ hub }: { hub: HubPort }) {
   }, [hub, runtimes]);
   const activePort = panePorts.get(active) ?? panePorts.values().next().value ?? null;
 
+  // 顶栏的「撤销会话回退」：拿回退提交时记下的 transactionId 反向还原。
+  const undoRewind = useCallback(() => {
+    const undo = rewindUndo;
+    if (!undo || !activePort) return;
+    setRewindUndo(null);
+    void activePort
+      .undoRewind(undo.id)
+      .then(() => {
+        setRewindPulse((n) => n + 1);
+        return reloadPanes();
+      })
+      .catch(fail);
+  }, [rewindUndo, activePort, reloadPanes, fail]);
+
   useEffect(() => {
     if (look.builtinBrowserEnabled === false) {
-      setBrowserMode("hidden");
-      setBrowserHasTabs(false);
+      setBrowserModes({});
+      setBrowserTabsByPane({});
     }
   }, [look.builtinBrowserEnabled]);
 
   const openBrowser = useCallback(() => {
     if (!activePort || look.builtinBrowserEnabled === false) return;
     setBrowserMode((mode) => mode === "dock" || mode === "max" ? "hidden" : "dock");
-  }, [activePort, look.builtinBrowserEnabled]);
-  const closeBrowser = useCallback(() => setBrowserMode("hidden"), []);
+  }, [activePort, look.builtinBrowserEnabled, setBrowserMode]);
+  const closeBrowser = useCallback(() => setBrowserMode("hidden"), [setBrowserMode]);
   const toggleSide = useCallback(() => setSide((open) => !open), []);
 
   // Browser activity belongs to the session's real tabs, not to whether the
@@ -260,12 +298,8 @@ export function App({ hub }: { hub: HubPort }) {
   // is hidden, so keep polling in every display mode: a real tab lights the
   // chrome icon and exposes the restore affordance without forcing the dock
   // open; closing the last tab clears both signals again.
-  useEffect(() => setBrowserHasTabs(false), [activePort]);
   useEffect(() => {
-    if (!activePort?.browserTabs || look.builtinBrowserEnabled === false) {
-      setBrowserHasTabs(false);
-      return;
-    }
+    if (!activePort?.browserTabs || look.builtinBrowserEnabled === false) return;
     let live = true;
     let timer = 0;
     const check = async () => {
@@ -273,7 +307,7 @@ export function App({ hub }: { hub: HubPort }) {
         const tabs = await activePort.browserTabs?.();
         if (live) {
           const hasTabs = (tabs?.length ?? 0) > 0;
-          setBrowserHasTabs(hasTabs);
+          setBrowserTabsByPane((all) => (all[active] === hasTabs ? all : { ...all, [active]: hasTabs }));
           if (!hasTabs) setBrowserMode((mode) => mode === "min" ? "hidden" : mode);
         }
       } catch {
@@ -287,7 +321,7 @@ export function App({ hub }: { hub: HubPort }) {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [activePort, look.builtinBrowserEnabled]);
+  }, [active, activePort, look.builtinBrowserEnabled, setBrowserMode]);
   attentionPort.current = activePort;
 
   useEffect(() => {
@@ -654,6 +688,8 @@ export function App({ hub }: { hub: HubPort }) {
         browserEnabled={look.builtinBrowserEnabled !== false}
         browserOpen={browserHasTabs}
         onBrowser={openBrowser}
+        canUndoRewind={!!rewindUndo}
+        onUndoRewind={undoRewind}
       />
 
       <div className="cols">
@@ -733,6 +769,10 @@ export function App({ hub }: { hub: HubPort }) {
                   onReport={onReport}
                   onDraft={onDraft}
                   onSent={() => onSent(rt.id)}
+                  onRewindUndo={(undo) => {
+                    if (rt.id === active) setRewindUndo(undo);
+                  }}
+                  rewindPulse={rt.id === active ? rewindPulse : 0}
                   imageInputEnabled={look.imageInputEnabled !== false}
                   // Panes, not just the tree: the first turn gives this pane a
                   // session path, and until /runtimes reports it the pane still

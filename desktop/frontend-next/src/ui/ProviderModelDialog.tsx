@@ -8,6 +8,7 @@ export interface ModelSettingsDraft {
   maxOutputTokens: string;
   customCompaction: boolean;
   compactionRatio: string;
+  compactImageLimit: string;
   compactionEffort: string;
   vision: boolean;
 }
@@ -130,12 +131,16 @@ export function ProviderModelDialog({ initial, isNew, duplicate, visionLocked, e
             </div>
             <div className="cratio-scale"><span>0</span><span>0.10</span><span>0.90</span><span>1</span></div>
             <div className="cratio-foot">
-              <span>{t("灰色区间不可选，滑杆按完整 0–1 比例显示")}</span>
               <span className="current">{t("当前 {ratio} · {percent}%", {
                 ratio: shownRatio.toFixed(2), percent: String(Math.round(shownRatio * 100)),
               })}</span>
             </div>
           </div>
+          <label>
+            <span>{t("图片触发压缩阈值（张）")}</span>
+            <input type="number" min={1} value={draft.compactImageLimit} placeholder="32"
+              onChange={(event) => setDraft({ ...draft, compactImageLimit: event.target.value })} />
+          </label>
           <label>
             <span>{t("压缩思考强度")}</span>
             <select value={draft.compactionEffort} onChange={(event) => setDraft({ ...draft, compactionEffort: event.target.value })}>

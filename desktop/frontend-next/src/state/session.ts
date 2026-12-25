@@ -230,6 +230,7 @@ export type SessionEvent =
   | WireEvent
   | { kind: "__restore"; items: Item[]; plan: PlanStep[] }
   | { kind: "__totals"; hit: number; miss: number; cost?: number }
+  | { kind: "__continue"; value: boolean }
   | { kind: "__error"; text: string }
   | { kind: "__user"; text: string; pending: boolean; id?: string; at?: number }
   | { kind: "__unsent"; id: string }
@@ -295,6 +296,11 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
   }
   if (ev.kind === "__restore") {
     return { ...s, items: ev.items, plan: ev.plan };
+  }
+  // A reopened window has no event stream to replay, so whether Continue is
+  // live comes from the status read rather than from a turn that already ended.
+  if (ev.kind === "__continue") {
+    return { ...s, canContinueResponse: ev.value };
   }
   // The session's own running totals, read back from the kernel rather than
   // restarted here: a count that begins at zero makes the next request the whole

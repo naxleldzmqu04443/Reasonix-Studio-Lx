@@ -404,6 +404,7 @@ export const EN_SETTINGS: Record<string, string> = {
   "引用失败": "Could not reference image",
   "复制失败": "Copy failed",
   "正在加载图片…": "Loading image…",
+  "图片加载失败": "Image failed to load",
   "任务完成通知": "Task completion notifications",
   "当窗口在后台时，任务完成会发送系统通知，并闪烁图标。": "When the window is in the background, send a system notification when a task completes and flash the icon.",
   "允许 AI 主动显示图片": "Allow AI to show images",
