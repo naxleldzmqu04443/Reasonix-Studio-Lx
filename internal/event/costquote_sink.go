@@ -139,6 +139,13 @@ func EnsureCostQuote(e Event, ctx *QuoteContext) *billing.CostQuote {
 		return nil
 	}
 	display, now := ctx.snapshot()
+	if cost := e.Usage.ReportedCostUSD; cost != nil {
+		q := billing.BuildQuote(billing.QuoteInput{
+			ReportedCostUSD: cost, Display: display, OccurredAt: now,
+			ModelRef: e.ModelRef, UsageSource: firstUsageSource(e),
+		})
+		return &q
+	}
 	if e.Pricing == nil {
 		q := billing.CostQuote{
 			Estimated: true, CostComplete: false, DisplayComplete: false, Complete: false,

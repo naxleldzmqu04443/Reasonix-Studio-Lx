@@ -1,6 +1,6 @@
 import type { Metrics } from "../../state/session";
-import { decimals, money, pct } from "../../i18n/format";
-import { useTicker, useTrail } from "../num";
+import { decimals, money, pct, sessionMoney } from "../../i18n/format";
+import { useTicker, type RateTrail } from "../num";
 import { Spark } from "../Spark";
 import { t } from "../../i18n";
 
@@ -15,7 +15,7 @@ const SRC: Record<string, string> = {
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-export function Cache({ metrics, rate: tps, done }: { metrics: Metrics; rate: number; done?: boolean }) {
+export function Cache({ metrics, rate: tps, rateTrail, done }: { metrics: Metrics; rate: number; rateTrail: RateTrail; done?: boolean }) {
   const up = metrics.hit + metrics.miss;
   const rate = up ? (metrics.hit / up) * 100 : 0;
   const sources = Object.entries(metrics.bySource).filter(([, v]) => v > 0);
@@ -25,9 +25,8 @@ export function Cache({ metrics, rate: tps, done }: { metrics: Metrics; rate: nu
   const hit = useTicker(metrics.hit);
   const miss = useTicker(metrics.miss);
   const out = useTicker(metrics.out);
-  const cost = useTicker(metrics.cost);
   // 速度的形状只有攒下来才有 —— 这一栏里唯一每秒都在变的数
-  const trail = useTrail(tps, !done);
+  const {points, peak} = rateTrail;
 
   return (
     <div className="block" data-b="cache">
@@ -62,14 +61,14 @@ export function Cache({ metrics, rate: tps, done }: { metrics: Metrics; rate: nu
       </div>
       <div className="rate" data-live={tps >= 1 ? "" : undefined}>
         <span>{t("下行")}</span>
-        <Spark points={trail} />
+        <Spark points={points} peak={peak} />
         <span className="v">{tps >= 1 ? Math.round(tps) : "—"}</span>
         <span className="u">tok/s</span>
       </div>
       <div className="money">
         <div className="col">
           <span className="k">{t("本会话")}</span>
-          <span className="v">{money(cost, metrics.currency)}</span>
+          <span className="v">{sessionMoney(metrics)}</span>
           <span className="note">{up ? t("命中 {rate}%", { rate: decimals(rate, 1) }) : "—"}</span>
         </div>
         <div className="col">

@@ -1,6 +1,7 @@
 package boot
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"reasonix/internal/provider"
+	"reasonix/internal/tool/builtin"
 )
 
 // unifiedBootToolNames is the provider-visible surface shared by every Agent
@@ -22,11 +24,13 @@ func unifiedBootToolNames() []string {
 		"context_budget",
 		"edit_file",
 		"kill_shell",
+		"merge_images",
 		"read_file",
 		"recall",
 		"schedule_create",
 		"schedule_delete",
 		"schedule_list",
+		"show_file",
 		"show_image",
 		"todo_write",
 		"update_goal",
@@ -35,11 +39,54 @@ func unifiedBootToolNames() []string {
 		"wait",
 		"write_file",
 	}
+	if builtin.VideoReaderAvailable() {
+		names = append(names, "view_video")
+		slices.Sort(names)
+	}
 	if desktopBuiltinBrowser {
 		names = append(names, "browser_act", "browser_find", "browser_open", "browser_read")
 		slices.Sort(names)
 	}
 	return names
+}
+
+func TestSheetToolVisibility(t *testing.T) {
+	builtin.SetVideoReader(func(context.Context, string) (*builtin.VideoReader, error) { panic("unexpected read") })
+	defer builtin.SetVideoReader(nil)
+	for _, tc := range []struct {
+		name, settings       string
+		video, merge, vision bool
+	}{
+		{"default", "", true, true, true}, {"disable video", "view_video_enabled=false", false, true, true},
+		{"disable images", "merge_images_enabled=false", true, false, true},
+		{"disable vision", "image_input_enabled=false", false, false, true}, {"text only", "", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateConfigHome(t)
+			dir := robustTempDir(t)
+			t.Chdir(dir)
+			vision := "false"
+			if tc.vision {
+				vision = "true"
+			}
+			writeFile(t, dir, "reasonix.toml", `
+default_model = "test-model"
+[desktop]
+`+tc.settings+`
+[agent]
+system_prompt = "BASE"
+[[providers]]
+name = "test-model"
+kind = "boot-token-profile-test"
+model = "x"
+vision = `+vision)
+			req, _ := captureTokenProfileSurface(t, TokenModeFull)
+			names := toolSchemaNames(req.Tools)
+			if slices.Contains(names, "view_video") != tc.video || slices.Contains(names, "merge_images") != tc.merge {
+				t.Fatalf("unexpected tool visibility: %v", names)
+			}
+		})
+	}
 }
 
 func TestBootToolContractMatchesProviderVisibleSurface(t *testing.T) {
@@ -100,6 +147,8 @@ vision = true
 			for name, want := range map[string]bool{
 				"bash":           false,
 				"read_file":      true,
+				"show_file":      true,
+				"merge_images":   true,
 				"show_image":     true,
 				"use_capability": true,
 				"view_image":     true,

@@ -124,6 +124,9 @@ const (
 	// take a minute, and a placeholder that says nothing for a minute is
 	// indistinguishable from one that has hung.
 	CompactionProgress
+	// Upstream reports the current route (Text, empty if unavailable).
+	// Detail is set only for a transition between two known providers.
+	Upstream
 	// KindCount is a sentinel one past the last real Kind. New event kinds must
 	// be inserted above it so completeness tests cover them automatically.
 	KindCount

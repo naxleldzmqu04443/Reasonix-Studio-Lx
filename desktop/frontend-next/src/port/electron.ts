@@ -42,6 +42,7 @@ interface ElectronWindow {
   reasonixElectron?: {
     platform: string;
     browser: ElectronBrowserBridge;
+    subscribePane?: (id: string, feed: (data: string) => void) => () => void;
     preferences: {
       get(key: string): string | null;
       set(key: string, value: string): Promise<void>;
@@ -49,6 +50,7 @@ interface ElectronWindow {
   };
 }
 
+export const paneSubscription = () => (window as unknown as ElectronWindow).reasonixElectron?.subscribePane;
 export const electronBrowser = () => (window as unknown as ElectronWindow).reasonixElectron?.browser;
 export const storedPreference = (key: string) => (window as unknown as ElectronWindow).reasonixElectron?.preferences.get(key) ?? localStorage.getItem(key);
 export const savePreference = (key: string, value: string) => {

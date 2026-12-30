@@ -874,6 +874,21 @@
      宿主高度为零、sticky 在滚动容器顶部，所以它既不占布局宽度也不跟着内容滚。
      命中框是整条轨道那么宽的固定块，会动的只有里面那条线 —— 让刻度自己在
      hover 时挪位置，指针一脱离就掉 hover、线挪回去、再进 hover，来回抖。 */
+  .rail-page {
+    position: absolute; z-index: 4; display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 2px; width: 42px; height: 30px; padding: 0;
+    border: 0; border-radius: 6px; pointer-events: auto; color: var(--muted);
+    background: transparent; cursor: pointer; font: 10px/1 var(--mono);
+  }
+  .rail-page.left { left: 0; color: var(--cyan, #4fc3f7) }
+  .rail-page.right { right: 11px }
+  .rail-page.prev { top: 2px }
+  .rail-page.next { top: calc(var(--rail-h) - 32px); flex-direction: column-reverse }
+  .rail-page svg { width: 14px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  .rail-page.next svg { transform: rotate(180deg) }
+  .rail-page:disabled { cursor: default; opacity: .42 }
+  .rail-page:is(:hover,:focus,:active,:disabled) { background: transparent; box-shadow: none }
+  .rail-page:hover:enabled { color: var(--accent) }
   .railhost { position: sticky; top: 0; height: 0; z-index: 95; pointer-events: none }
   /* 转录不画原生滚动条：视窗框和滚动条的滑块说的是同一件事（你在哪），
      并排出现就是两条一模一样的东西。留下能被标记的那一条。 */
@@ -1304,7 +1319,7 @@
     color: inherit; font: inherit; line-height: inherit; vertical-align: baseline;
   }
   .view-image-meta {
-    padding-left: 19px; color: var(--ghost); font: var(--w-reg) var(--font-caption-plus) var(--mono);
+    color: var(--ghost); font: var(--w-reg) var(--font-caption-plus) var(--mono);
   }
   .show-image-result { display: grid; justify-items: start; gap: 5px; min-width: 0 }
   .show-image-thumb {
@@ -2040,7 +2055,7 @@
   .legend .r.aside { margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--hair) }
 
   .money { display: flex; align-items: flex-end; justify-content: space-between; gap: 11px; padding-top: 10px; border-top: 1px solid var(--hair) }
-  .money .col { display: flex; flex-direction: column; gap: 3px }
+  .money .col { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px }
   .money .col .k { font: var(--w-reg) var(--font-caption) var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ghost) }
   .money .col .v { font: var(--w-med) var(--font-heading)/1 var(--mono); color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.02em }
   .money .col .v.sm { font-size: var(--font-base); color: var(--muted) }
@@ -4510,7 +4525,12 @@
   }
   .block[data-b="ctx"] { padding-bottom: 9px }
   .compaction-group { display: flex; flex-direction: column; gap: 6px }
-  .compact-stats { gap: 5px }
+  .compact-stats, .runtime-stat { gap: 5px }
+  .runtime-stat .upstream[role=button], .runtime-stat .upstream[role=button] .c { color: var(--ok); cursor: pointer }
+  .runtime-stat .upstream[role=button]:hover { text-decoration: underline; text-underline-offset: 3px }
+  .runtime-stat .upstream img { flex: none; box-sizing: border-box; background: #fff; border-radius: 4px; padding: 1px }
+  .runtime-stat .upstream .c { display: flex; align-items: center; gap: 5px; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: right }
+  .runtime-stat .upstream .chev { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
   .compact-stats .lbl .c, .runtime-stat .lbl .c { color: var(--text) }
 
   /* 度量栏会滚动，滚动容器就会裁：这颗气泡定在视口上，位置由 Context 量出来
@@ -4911,3 +4931,9 @@
 }
 .browser-tabs { position: relative; z-index: 2 }
 .browser-window-actions { gap: 2px }
+
+.shown-files { display: grid; justify-items: start; gap: 5px; margin-block: 6px; }
+.shown-files button { display:flex; align-items:flex-start; gap:7px; color:#339CFE; background:none; border:0; padding:2px 0; text-align:left; font:inherit; font-weight:600; cursor:pointer; overflow-wrap:anywhere; text-decoration:underline; text-underline-offset:3px }
+.shown-files svg { margin-top:.16em; flex:none }
+.shown-files button:hover span { text-decoration: underline; text-underline-offset:3px }
+.shown-files small { display:block; user-select:text; color:var(--muted); margin-top:3px }

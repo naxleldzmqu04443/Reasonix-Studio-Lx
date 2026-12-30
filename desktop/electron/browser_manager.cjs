@@ -4,7 +4,7 @@ const { BrowserWindow, WebContentsView, nativeImage } = require("electron");
 const crypto = require("crypto");
 const path = require("path");
 const { CertificatePolicy, installCertificatePolicy } = require("./certificate_policy.cjs");
-const { resetBrowserViewport } = require("./browser_hub.cjs");
+const { resetBrowserViewport, openPopupTab } = require("./browser_hub.cjs");
 
 const POPUP_BAR_HEIGHT = 36;
 const POPUP_ERROR_HEIGHT = 36;
@@ -53,6 +53,8 @@ class BrowserManager {
     this.debugOrigin = debugOrigin;
     this.mainWindow = null;
     this.tabs = new Map();
+    this.mirrorTarget = '';
+    this.mirrorWindow = null;
     this.nextNumberByScope = new Map();
     this.active = "";
     this.visibleScope = "";
@@ -92,7 +94,7 @@ class BrowserManager {
     const certificatePolicy = this.certificatePolicy(view.webContents.session, partition, ignoreHTTPSErrors);
     view.setBackgroundColor(DEFAULT_THEME.background);
     view.webContents.setWindowOpenHandler(({ url }) => {
-      void this.createTab(url, scope, context, storageKey, ignoreHTTPSErrors).catch(() => {});
+      void this.openPopupFrom(view.webContents, url).catch(() => {});
       return { action: "deny" };
     });
     view.webContents.on("will-navigate", (_event, url) => {
@@ -134,6 +136,7 @@ class BrowserManager {
         tab.popout.destroy();
       }
       this.tabs.delete(target);
+      if (target === this.mirrorTarget) this.setMirror("");
       if (![...this.tabs.values()].some((candidate) => candidate.scope === scope)) {
         this.nextNumberByScope.delete(scope);
       }
@@ -151,10 +154,10 @@ class BrowserManager {
       this.active = target;
       this.visibleScope = scope;
     }
-    // A newly constructed WebContents has a target before its renderer exists.
-    // Commit even about:blank before Go attaches; Page.enable otherwise waits
-    // forever on a target whose renderer was never started.
-    await view.webContents.loadURL(rawURL || "about:blank");
+    // The marker above already committed about:blank and started this
+    // renderer, which is what Page.enable waits for. Loading about:blank
+    // again would only flash an empty page before Go navigates the tab.
+    if (rawURL && rawURL !== "about:blank") await view.webContents.loadURL(rawURL);
     this.layout();
     this.emit();
     return this.describe(tab);
@@ -259,7 +262,27 @@ class BrowserManager {
     for (const tab of this.tabs.values()) {
       if (tab.owner === "dock") this.detach(tab);
     }
+    this.layout();
     this.emit();
+  }
+
+  // An unattached WebContentsView produces no compositor frames. Keep the
+  // selected view alive offscreen only while a phone is watching.
+  setMirror(target) {
+    this.mirrorTarget = target;
+    if (target && !this.mirrorWindow) {
+      this.mirrorWindow = new BrowserWindow({
+        ...BACKGROUND_CAPTURE_BOUNDS, x: -32000, y: -32000,
+        show: false, frame: false, skipTaskbar: true, focusable: false,
+        webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false },
+      });
+      this.mirrorWindow.on("closed", () => { this.mirrorWindow = null; });
+    }
+    this.layout();
+    if (!target && this.mirrorWindow) {
+      if (!this.mirrorWindow.isDestroyed()) this.mirrorWindow.destroy();
+      this.mirrorWindow = null;
+    }
   }
 
   layout() {
@@ -270,7 +293,16 @@ class BrowserManager {
         this.attach(this.mainWindow, tab, "dock");
         tab.view.setBounds(this.bounds);
         tab.view.setVisible(true);
-      } else if (tab.owner === "dock") {
+      } else if (this.mirrorWindow && tab.target === this.mirrorTarget && tab.owner !== "capture") {
+        const host = this.mirrorWindow;
+        this.attach(host, tab, "mirror");
+        const bounds = tab.view.getBounds();
+        const {width, height} = bounds.width && bounds.height ? bounds : BACKGROUND_CAPTURE_BOUNDS;
+        host.setContentSize(width, height);
+        tab.view.setBounds({x: 0, y: 0, width, height});
+        tab.view.setVisible(true);
+        if (!host.isVisible()) host.showInactive();
+      } else if (tab.owner === "dock" || tab.owner === "mirror") {
         this.detach(tab);
       }
     }
@@ -285,7 +317,7 @@ class BrowserManager {
 
   detach(tab) {
     if (!tab.owner) return;
-    const window = tab.owner === "dock" ? this.mainWindow : tab.owner === "capture" ? this.captureWindow : tab.popout;
+    const window = tab.owner === "mirror" ? this.mirrorWindow : tab.owner === "dock" ? this.mainWindow : tab.owner === "capture" ? this.captureWindow : tab.popout;
     try {
       if (window && !window.isDestroyed()) window.contentView.removeChildView(tab.view);
     } catch {}
@@ -372,6 +404,18 @@ class BrowserManager {
     await resetBrowserViewport(this.hubURL, this.hubToken, target);
   }
 
+  // A page opened from a link inside another tab (target=_blank or
+  // window.open) is registered through the owning conversation so it lands
+  // in the same tab list and cookie jar as its opener. The opener tab is
+  // mandatory: without it Go would fall back to the active tab, which may
+  // belong to another conversation.
+  async openPopupFrom(webContents, url) {
+    const opener = [...this.tabs.values()].find((candidate) => candidate.view.webContents === webContents);
+    if (!opener) throw new Error("The popup opener tab is no longer available");
+    if (!this.hubURL || !this.hubToken) throw new Error("Reasonix browser runtime is unavailable");
+    await openPopupTab(this.hubURL, this.hubToken, opener.target, url);
+  }
+
   capture(target) {
     const run = () => this.captureNow(target);
     // One WebContentsView can have only one native parent. Serialize background
@@ -449,6 +493,7 @@ class BrowserManager {
     } finally {
       this.detach(tab);
       if (!host.isDestroyed()) host.hide();
+      if (this.mirrorTarget) this.layout();
     }
   }
 

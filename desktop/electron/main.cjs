@@ -15,6 +15,65 @@ const { imagePreviewHTML } = require("./image_preview.cjs");
 // Windows taskbar group while still remaining a normal top-level window.
 const STUDIO_APP_USER_MODEL_ID = "io.reasonix.studio";
 
+// ---- 文件日志 ---------------------------------------------------------------
+// 打包后的 Studio 没有控制台，DevTools 一关日志就没了。这里把主进程、Go host、
+// 渲染进程三路输出统一落到 userData/logs/studio-<日期>.log，重启后仍可回看。
+const LOG_DIR = path.join(app.getPath("userData"), "logs");
+const LOG_MAX_BYTES = 16 * 1024 * 1024;
+let logStream = null;
+let logDay = "";
+
+const logDayKey = () => new Date().toISOString().slice(0, 10);
+
+const openLogStream = () => {
+  const day = logDayKey();
+  if (logStream && day === logDay) return logStream;
+  if (logStream) {
+    try { logStream.end(); } catch {}
+    logStream = null;
+  }
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    const file = path.join(LOG_DIR, `studio-${day}.log`);
+    try {
+      if (fs.statSync(file).size > LOG_MAX_BYTES) fs.renameSync(file, `${file}.1`);
+    } catch {}
+    logStream = fs.createWriteStream(file, { flags: "a" });
+    logStream.on("error", () => { logStream = null; });
+    logDay = day;
+  } catch {
+    logStream = null;
+  }
+  return logStream;
+};
+
+const formatLogArg = (value) => {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return value.stack || value.message;
+  if (value && typeof value === "object") {
+    try { return JSON.stringify(value); } catch { return String(value); }
+  }
+  return String(value);
+};
+
+const writeLog = (level, ...args) => {
+  const stream = openLogStream();
+  if (!stream) return;
+  const text = args.map(formatLogArg).join(" ");
+  try { stream.write(`[${new Date().toISOString()}] [${level}] ${text}\n`); } catch {}
+};
+
+for (const level of ["log", "info", "warn", "error", "debug"]) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    writeLog(level.toUpperCase(), ...args);
+    original(...args);
+  };
+}
+
+process.on("uncaughtException", (error) => writeLog("FATAL", "uncaughtException", error));
+process.on("unhandledRejection", (reason) => writeLog("FATAL", "unhandledRejection", reason));
+
 let mainWindow = null;
 let sidecar = null;
 let controlServer = null;
@@ -96,13 +155,21 @@ const startControlServer = (browserManager, token) => new Promise((resolve, reje
       response.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
-    if (request.method !== "POST" || !["/create-tab", "/capture-target"].includes(request.url)) {
+    if (request.method !== "POST" || !["/create-tab", "/capture-target", "/video-frame"].includes(request.url)) {
       response.statusCode = 404;
       response.end(JSON.stringify({ error: "not found" }));
       return;
     }
     try {
       const input = await readControlBody(request);
+      if (request.url === "/video-frame") {
+        const result = await require("./video_frames.cjs").readVideo(input);
+        if (Buffer.isBuffer(result)) {
+          response.setHeader("content-type", "image/png");
+          response.end(result);
+        } else response.end(JSON.stringify(result));
+        return;
+      }
       if (request.url === "/capture-target") {
         const target = String(input?.target || "");
         if (!target) throw new Error("target is required");
@@ -161,20 +228,33 @@ const startSidecar = ({ debugOrigin, controlOrigin, token }) => new Promise((res
   ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   sidecar = child;
   sidecarExit = new Promise((resolve) => child.once("exit", resolve));
+  readline.createInterface({ input: child.stderr }).on("line", (line) => {
+    if (line.trim()) writeLog("HOST", line);
+  });
   child.stderr.on("data", (chunk) => process.stderr.write(chunk));
-  child.once("error", reject);
+  child.once("error", (error) => {
+    writeLog("FATAL", "kernel spawn error", error);
+    reject(error);
+  });
   child.once("exit", (code, signal) => {
+    writeLog("FATAL", `kernel exited code=${code} signal=${signal}`);
     if (!quitting) dialog.showErrorBox("Reasonix kernel stopped", `The kernel process exited (${signal || code}).`);
   });
   const lines = readline.createInterface({ input: child.stdout });
   const timeout = setTimeout(() => reject(new Error("Reasonix kernel did not publish its startup address")), 30000);
+  let handshakeLine = "";
   lines.once("line", (line) => {
+    handshakeLine = line;
     clearTimeout(timeout);
+    writeLog("HOST", `handshake ${line}`);
     try {
       resolve(JSON.parse(line));
     } catch (error) {
       reject(new Error(`Invalid Reasonix kernel handshake: ${line}`));
     }
+  });
+  lines.on("line", (line) => {
+    if (line !== handshakeLine && line.trim()) writeLog("HOST", line);
   });
 });
 
@@ -202,7 +282,34 @@ const createTray = () => {
 
 const currentWindow = (event) => BrowserWindow.fromWebContents(event.sender) || mainWindow;
 
+const instrumentIpc = () => {
+  const handle = ipcMain.handle.bind(ipcMain);
+  const on = ipcMain.on.bind(ipcMain);
+  ipcMain.handle = (channel, listener) => handle(channel, async (event, ...args) => {
+    const started = Date.now();
+    try {
+      const result = await listener(event, ...args);
+      const ms = Date.now() - started;
+      if (ms > 200) writeLog("IPC", `${channel} ok ${ms}ms`);
+      return result;
+    } catch (error) {
+      writeLog("IPC", `${channel} failed ${Date.now() - started}ms`, error);
+      throw error;
+    }
+  });
+  ipcMain.on = (channel, listener) => on(channel, (event, ...args) => {
+    try {
+      return listener(event, ...args);
+    } catch (error) {
+      writeLog("IPC", `${channel} threw`, error);
+      throw error;
+    }
+  });
+};
+
 const wireIPC = () => {
+  instrumentIpc();
+  ipcMain.on("reasonix:log", (_event, level, text) => writeLog(String(level || "UI"), String(text ?? "")));
   ipcMain.on("reasonix:preference-get", (event, key) => {
     const name = String(key || "");
     event.returnValue = PREFERENCE_KEYS.has(name) ? String(loadPreferences()[name] ?? "") || null : null;
@@ -238,6 +345,38 @@ const wireIPC = () => {
     const url = new URL(String(raw));
     if (!["http:", "https:", "mailto:"].includes(url.protocol)) throw new Error("Unsupported external URL");
     await shell.openExternal(url.toString());
+  });
+  // show_file 的条目：左键用系统默认程序打开，右键给出文件管理器那套操作。
+  ipcMain.handle("reasonix:open-path", async (_event, raw) => {
+    const target = String(raw || "");
+    if (!target) return "";
+    const error = await shell.openPath(target);
+    if (error) shell.showItemInFolder(target);
+    return error;
+  });
+  ipcMain.handle("reasonix:file-menu", async (event, raw) => {
+    const target = String(raw || "");
+    if (!target) return;
+    const stats = await fs.promises.stat(target).catch(() => null);
+    const items = [
+      { label: "打开文件", click: () => { void shell.openPath(target).then(error => { if (error) shell.showItemInFolder(target); }); } },
+      { label: "在资源管理器中打开", click: () => shell.showItemInFolder(target) },
+      { label: "打开方式…", click: () => { spawn("rundll32.exe", ["shell32.dll,OpenAs_RunDLL", target], { detached: true, stdio: "ignore" }); } },
+      { type: "separator" },
+      { label: "另存为…", click: async () => {
+        const result = await dialog.showSaveDialog(currentWindow(event), { defaultPath: path.basename(target) });
+        if (result.canceled || !result.filePath) return;
+        await fs.promises.copyFile(target, result.filePath);
+      } },
+      { label: "复制路径", click: () => clipboard.writeText(target) },
+    ];
+    if (stats && stats.isFile() && stats.size <= 1024 * 1024) {
+      items.push({ label: "复制文件内容", click: async () => {
+        const text = await fs.promises.readFile(target, "utf8").catch(() => "");
+        if (text) clipboard.writeText(text);
+      } });
+    }
+    Menu.buildFromTemplate(items).popup({ window: currentWindow(event) });
   });
   ipcMain.handle("reasonix:save-text", async (event, name, content) => {
     if (!String(content).trim()) throw new Error("nothing to save");
@@ -375,6 +514,21 @@ const createWindow = async (url) => {
   });
   window.once("ready-to-show", () => window.show());
   window.on("focus", () => window.flashFrame(false));
+  window.webContents.on("console-message", (event, level, message) => {
+    const detail = level && typeof level === "object" ? level : { message };
+    const text = typeof detail.message === "string" ? detail.message : "";
+    if (!text) return;
+    const where = detail.sourceId ? ` (${String(detail.sourceId).split("/").pop()}:${detail.lineNumber ?? ""})` : "";
+    writeLog("UI", `${text}${where}`);
+  });
+  window.webContents.on("render-process-gone", (_event, details) => writeLog("FATAL", "render-process-gone", details));
+  window.webContents.on("did-fail-load", (_event, code, description, failedUrl) => writeLog("ERROR", `did-fail-load ${code} ${description} ${failedUrl}`));
+  window.on("unresponsive", () => writeLog("WARN", "window unresponsive"));
+  window.on("responsive", () => writeLog("INFO", "window responsive"));
+  window.on("minimize", () => writeLog("INFO", "window minimize"));
+  window.on("restore", () => writeLog("INFO", "window restore"));
+  window.on("show", () => writeLog("INFO", "window show"));
+  window.on("hide", () => writeLog("INFO", "window hide"));
   window.on("close", (event) => {
     if (quitting) return;
     if (launchHandshake?.closeBehavior === "background" && tray) {
@@ -388,10 +542,29 @@ const createWindow = async (url) => {
   window.on("closed", () => {
     if (mainWindow === window) mainWindow = null;
   });
+  require("./mobile.cjs").registerMobile(ipcMain, window, manager);
+  require("./pane_events.cjs").registerPaneEvents(window.webContents, launchHandshake, writeLog);
   await window.loadURL(url);
   mainWindow = window;
   manager.setMainWindow(window);
 };
+
+// 渲染进程卡死时主进程还活着，用心跳把「没有响应」写进日志。
+function startRendererWatchdog() {
+  setInterval(() => {
+    const target = mainWindow;
+    if (!target || target.isDestroyed()) return;
+    const started = Date.now();
+    let answered = false;
+    target.webContents.executeJavaScript("1").then(
+      () => { answered = true; },
+      () => { answered = true; },
+    );
+    setTimeout(() => {
+      if (!answered) writeLog("WARN", `renderer unresponsive: no reply in ${Date.now() - started}ms`);
+    }, 4000);
+  }, 5000);
+}
 
 const forceShutdown = () => {
   manager?.close();
@@ -403,6 +576,7 @@ const forceShutdown = () => {
 
 const gracefulQuit = () => {
   if (shutdownPromise) return shutdownPromise;
+  writeLog("INFO", "graceful quit requested");
   quitting = true;
   shutdownPromise = (async () => {
     if (launchHandshake) {
@@ -446,7 +620,9 @@ async function bootstrap() {
     mainWindow.show();
     mainWindow.focus();
   });
+  writeLog("INFO", `bootstrap pid=${process.pid} electron=${process.versions.electron} packaged=${app.isPackaged} debugPort=${debugPort} logDir=${LOG_DIR}`);
   await app.whenReady();
+  writeLog("INFO", "app ready");
   const debugOrigin = `http://127.0.0.1:${debugPort}`;
   await waitForDebug(debugOrigin);
   manager = new BrowserManager(debugOrigin);
@@ -458,7 +634,9 @@ async function bootstrap() {
   launchHandshake = handshake;
   manager.setHub(handshake.url, handshake.token);
   await createWindow(handshake.url);
+  writeLog("INFO", `window created url=${handshake.url}`);
   createTray();
+  startRendererWatchdog();
   app.on("activate", () => {
     if (mainWindow) showMainWindow();
     else void createWindow(handshake.url);
@@ -475,6 +653,7 @@ app.on("window-all-closed", () => {
 });
 
 bootstrap().catch((error) => {
+  writeLog("FATAL", "bootstrap failed", error);
   const message = error instanceof Error ? error.stack || error.message : String(error);
   dialog.showErrorBox("Reasonix Studio could not start", message);
   quitting = true;

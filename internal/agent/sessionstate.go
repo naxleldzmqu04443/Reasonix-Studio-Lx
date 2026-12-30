@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"reasonix/internal/evidence"
+	"reasonix/internal/provider/openrouter"
 )
 
 // sessionRuntime is the host state one conversation owns. Its lifetime sits
@@ -28,6 +29,8 @@ type sessionRuntime struct {
 	// compaction must not reset it, and the run loop accumulates while the
 	// panel reads.
 	requestCount atomic.Int64
+	upstream     atomic.Pointer[upstreamRoute]
+	router       atomic.Pointer[openrouter.Session]
 
 	missingReasoning missingReasoningWatch
 
@@ -74,6 +77,8 @@ func (r *sessionRuntime) reset(s *Session) {
 	r.cacheHit.Store(0)
 	r.cacheMiss.Store(0)
 	r.requestCount.Store(0)
+	r.upstream.Store(nil)
+	r.router.Store(nil)
 	r.output.reset()
 	r.missingReasoning = missingReasoningWatch{}
 	r.compaction = compactionProgress{}

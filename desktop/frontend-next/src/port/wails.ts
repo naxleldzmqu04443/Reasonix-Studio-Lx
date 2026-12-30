@@ -9,6 +9,8 @@ export interface WailsBind {
       App?: {
         PickWorkspace?: () => Promise<string>;
         OpenExternal?: (url: string) => Promise<void>;
+        OpenPath?: (path: string) => Promise<string>;
+        ShowFileMenu?: (path: string) => Promise<void>;
         Versions?: () => Promise<VersionHub>;
         PinVersion?: (version: string) => Promise<void>;
         GoToVersion?: (version: string) => Promise<void>;
@@ -17,6 +19,7 @@ export interface WailsBind {
         OpenImagePreview?: (runtimeId: string, path: string) => Promise<boolean>;
         CopyImage?: (runtimeId: string, path: string) => Promise<boolean>;
         NotifyCompletion?: (title: string) => Promise<void>;
+        NotifyAsk?: (title: string) => Promise<void>;
         SetUnreadCount?: (count: number) => Promise<void>;
       };
     };

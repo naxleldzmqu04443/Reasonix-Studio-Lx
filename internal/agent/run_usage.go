@@ -152,6 +152,7 @@ func mergeSamplingUsage(acc, attempt *provider.Usage) *provider.Usage {
 		return &merged
 	}
 	merged := *acc
+	merged.AddReportedCost(attempt)
 	// Billable input for Cost: sum hit/miss (prompt when no cache split).
 	ah, am := billableHitMiss(acc)
 	bh, bm := billableHitMiss(attempt)

@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self'; style-src 'unsafe-inline'; img-src data:">
+<title>Reasonix · 远程桌面</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f8fc;--ink:#182333;--sub:#536276;--flat:#e5ebf5;--dot:#f34f4f;--stop:#ce3737}
+@media(prefers-color-scheme:dark){:root{--bg:#141c27;--ink:#eef3ff;--sub:#afbcd1;--flat:#283346}}
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:6px;font:14px/1.5 "Microsoft YaHei UI",sans-serif;color:var(--ink);user-select:none}
+#dot{touch-action:none;width:34px;height:34px;border-radius:50%;border:0;padding:0;background:var(--bg);box-shadow:0 2px 12px #0007;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden}
+#dot img{width:24px;height:24px;display:block;pointer-events:none}
+#dot:hover{filter:brightness(1.05)}
+#bar{display:flex;align-items:center;gap:9px;padding:0 9px 0 12px;height:46px;width:100%;background:var(--bg);border-radius:11px;box-shadow:0 2px 12px #0007;box-sizing:border-box;-webkit-app-region:drag}
+#bar i{width:9px;height:9px;border-radius:50%;background:var(--dot);flex:none}
+#status{flex:auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#clock{flex:none;font-variant-numeric:tabular-nums;font-weight:600;color:var(--sub)}
+#bar button{flex:none;background:var(--flat);color:inherit;font:inherit;border:0;border-radius:7px;padding:6px 11px;cursor:pointer;-webkit-app-region:no-drag}
+#bar button:hover{filter:brightness(1.1)}
+#stop{background:var(--stop);color:#fff}
+#fold{padding:6px 9px;display:flex;align-items:center}
+#fold img{width:16px;height:16px;display:block;pointer-events:none}
+[hidden]{display:none!important}
+</style>
+<body>
+<button id="dot" hidden title="手机正在控制桌面" aria-label="手机正在控制桌面"><img src="data:image/png;base64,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" alt=""></button>
+<div id="bar" hidden><i></i><span id="status">正在连接手机…</span><span id="clock">00:00:00</span><button id="stop">停止共享</button><button id="fold" title="收起" aria-label="收起"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAJUlEQVR42mNgGAWjYBQMU5Bd1vGfHExTw+liyWjcj4JRMArIBAB0L2nhjDGPGgAAAABJRU5ErkJggg==" alt=""></button></div>
+<script src="desk_stream.js"></script></body></html>

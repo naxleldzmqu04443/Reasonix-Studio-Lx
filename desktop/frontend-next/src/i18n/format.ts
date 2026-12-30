@@ -63,6 +63,13 @@ export const pct = (ratio: number, digits = 0) =>
  *  sends and what Intl needs: it is the difference between ¥ and CN¥ in an
  *  English window, and a symbol glued to the front cannot make that distinction.
  *  An unknown code falls back to the code itself rather than dropping it. */
+// Preserve sub-cent charges while keeping ordinary amounts compact.
+export function sessionMoney(metrics: { cost: number; currency: string; costs?: Record<string, number> }): string {
+  const totals = Object.entries(metrics.costs ?? {}).filter(([, value]) => value > 0);
+  if (!totals.length) return money(metrics.cost, metrics.currency);
+  return totals.map(([code, value]) => money(value, code)).join(" + ");
+}
+
 export function money(amount: number, code: string, digits = 2): string {
   const iso = code.trim().toUpperCase();
   if (/^[A-Z]{3}$/.test(iso)) {
@@ -71,7 +78,7 @@ export function money(amount: number, code: string, digits = 2): string {
         style: "currency",
         currency: iso,
         minimumFractionDigits: digits,
-        maximumFractionDigits: digits,
+        maximumFractionDigits: iso === "USD" && digits === 2 && Math.abs(amount) < 1 ? 9 : digits,
       }).format(amount);
     } catch {
       // An ISO-shaped code this runtime does not know.

@@ -1,3 +1,4 @@
+import { MobileButton } from "./MobileButton";
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
 import type { AccountState, AgentPort, HistoryMessage, Preset, SessionStatus, WorkspaceInfo } from "../port/port";
@@ -56,13 +57,15 @@ interface Props {
   onFind: () => void;
   browserEnabled: boolean;
   browserOpen: boolean;
+  mobileOpen: boolean;
+  onMobileOpen: (open: boolean) => void;
   onBrowser: () => void;
   // 刚回退过、还没接着聊：顶栏留一个撤销入口，误点还来得及退回去。
   canUndoRewind: boolean;
   onUndoRewind: () => void;
 }
 
-export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme, onSettings, onChanged, account, onFind, browserEnabled, browserOpen, onBrowser, canUndoRewind, onUndoRewind }: Props) {
+export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme, onSettings, onChanged, account, onFind, browserEnabled, browserOpen, onBrowser, mobileOpen, onMobileOpen, canUndoRewind, onUndoRewind }: Props) {
   const root = status?.workspaceRoot || status?.cwd || "";
   const project = root ? base(root) : "—";
   // Only for the "隔离" tag: the folder list and the switch itself moved to the
@@ -131,6 +134,7 @@ export function Chrome({ port, status, title, sessionPath, steer, theme, onTheme
               </svg>
             </button>
           )}
+          <MobileButton open={mobileOpen} show={onMobileOpen} />
           <button
             disabled={!port || !browserEnabled}
             aria-label={t("打开内置浏览器")}

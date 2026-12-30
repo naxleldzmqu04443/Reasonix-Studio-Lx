@@ -29,6 +29,14 @@ func TestSaveImageDataURLRejectsSpoofedMime(t *testing.T) {
 	}
 }
 
+func TestSheetPreviewLimit(t *testing.T) {
+	dir := t.TempDir()
+	name := "sheet-7f61adc8079302c293ff3e2b.png"
+	if previewByteLimit(filepath.Join(dir, name)) != maxImageAttachmentBytes || previewByteLimit(filepath.Join(dir, ".reasonix", "attachments", name)) != 32<<20 {
+		t.Fatal("wrong preview byte limit")
+	}
+}
+
 func TestWorkspaceImageDataURLStaysInsideRoot(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "screen.png")

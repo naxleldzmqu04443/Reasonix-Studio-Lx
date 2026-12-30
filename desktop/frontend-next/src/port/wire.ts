@@ -29,6 +29,7 @@ export type Kind =
   | "context_maintenance"
   | "workspace_changed"
   | "completion_summary"
+  | "upstream"
   // Transport frames, not kernel events: the stream describing itself. Handled
   // in the port and never reaching the reducer.
   | "stream_gap"
@@ -121,6 +122,7 @@ export interface Money {
 }
 
 export interface CostQuote {
+  originalTotals?: Money[];
   original: Money;
   selected?: Money;
   estimated: boolean;

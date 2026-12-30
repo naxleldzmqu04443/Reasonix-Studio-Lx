@@ -384,6 +384,7 @@ export class MockPort extends MockTheme implements AgentPort {
   async openImagePreview(): Promise<boolean> { return false; }
   async copyImage(): Promise<boolean> { return false; }
   async notifyCompletion(): Promise<void> {}
+  async notifyAsk(): Promise<void> {}
   async setUnreadCount(): Promise<void> {}
 
   async dropRefs(paths: string[]): Promise<DroppedRef[]> {

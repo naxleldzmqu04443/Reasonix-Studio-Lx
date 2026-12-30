@@ -66,9 +66,17 @@ func (s *Server) browserOpen(w http.ResponseWriter, r *http.Request) {
 		URL    string `json:"url"`
 		Tab    string `json:"tab"`
 		NewTab bool   `json:"newTab"`
+		// FromPopup marks a page a link opened inside another tab. The tab
+		// field must name that opener: leaving it empty would fall back to
+		// whichever tab is active, which may belong to another conversation.
+		FromPopup bool `json:"fromPopup"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		browserFailed(w, err)
+		return
+	}
+	if in.FromPopup && strings.TrimSpace(in.Tab) == "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "tab is required when a popup navigates a tab"})
 		return
 	}
 	if strings.TrimSpace(in.URL) == "" {

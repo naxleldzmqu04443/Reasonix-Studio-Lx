@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"reasonix/internal/provider"
+	"reasonix/internal/provider/openrouter"
 )
 
 // streamedCall accumulates one function call across its argument deltas.
@@ -42,6 +43,8 @@ type turn struct {
 	reasoningID     string
 	reasoningStatus string
 	responseID      string
+	routed          bool
+	modelSeen       bool
 	terminal        bool
 	failed          bool
 }
@@ -74,6 +77,26 @@ func (t *turn) callFor(itemID string) *streamedCall {
 // apply folds one event in. False means the consumer is gone and the read
 // should stop; it does not mean the event went unrecognised.
 func (t *turn) apply(ctx context.Context, event sseEvent) bool {
+	if !t.modelSeen && event.Response != nil && t.c != nil {
+		if model := provider.UpstreamName(event.Response.Model); model != "" {
+			t.modelSeen = true
+			if src := t.c.OpenRouterSource(); src != nil {
+				openrouter.New(*src).Observe(model)
+			}
+		}
+	}
+	if !t.routed {
+		name := provider.UpstreamName(event.Provider)
+		if name == "" && event.Response != nil {
+			name = provider.UpstreamName(event.Response.Provider)
+		}
+		if name != "" {
+			t.routed = true
+			if !t.send(ctx, provider.Chunk{Type: provider.ChunkUpstream, Text: name}) {
+				return false
+			}
+		}
+	}
 	key := fmt.Sprintf("%s:%d", event.ItemID, event.ContentIndex)
 	return t.applyContent(ctx, event, key) && t.applyItem(ctx, event) && t.applyTerminal(ctx, event)
 }
@@ -279,7 +302,7 @@ func (t *turn) reportUsage(ctx context.Context, event sseEvent) bool {
 	case event.Type == "response.completed" && usage.FinishReason == "":
 		usage.FinishReason = "stop"
 	}
-	if usage.TotalTokens == 0 && usage.FinishReason == "" {
+	if usage.TotalTokens == 0 && usage.FinishReason == "" && usage.ReportedCostUSD == nil {
 		return true
 	}
 	return t.send(ctx, provider.Chunk{Type: provider.ChunkUsage, Usage: usage})

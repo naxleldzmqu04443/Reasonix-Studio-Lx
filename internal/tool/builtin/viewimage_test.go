@@ -56,7 +56,7 @@ func TestViewImageDescriptionDiscouragesUnnecessaryVisualReads(t *testing.T) {
 
 func TestViewImageRejectsInvalidInputs(t *testing.T) {
 	dir := t.TempDir()
-	for name, data := range map[string][]byte{"text.png": []byte("not an image"), "large.png": make([]byte, viewImageMaxBytes+1)} {
+	for name, data := range map[string][]byte{"text.png": []byte("not an image"), "empty.png": nil} {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, data, 0600); err != nil {
 			t.Fatal(err)
@@ -126,6 +126,75 @@ func TestViewImageExternalAlias(t *testing.T) {
 		}
 		if strings.Contains(out, external) || !strings.Contains(out, token) {
 			t.Fatalf("alias not preserved: %s", out)
+		}
+	}
+}
+
+func TestViewImageModelDimensions(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		w, h, wantW, wantH int
+	}{
+		{"4K", 3840, 2160, 3840, 2160},
+		{"boundary", 4096, 64, 4096, 64},
+		{"landscape", 5120, 160, 4096, 128},
+		{"portrait", 160, 5120, 128, 4096},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var b bytes.Buffer
+			if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, tc.w, tc.h))); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "in.png"), b.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			view := (Workspace{Dir: dir}).Tools("view_image")[0].(tool.ArtifactImageTool)
+			_, images, artifact, err := view.ExecuteWithImageArtifact(context.Background(), argsJSON(t, map[string]any{"path": "in.png"}))
+			if err != nil || len(images) != 1 {
+				t.Fatalf("images=%d err=%v", len(images), err)
+			}
+			raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(images[0], "data:image/png;base64,"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+			if err != nil || cfg.Width != tc.wantW || cfg.Height != tc.wantH {
+				t.Fatalf("got %dx%d, want %dx%d, err=%v", cfg.Width, cfg.Height, tc.wantW, tc.wantH, err)
+			}
+			if tc.w == tc.wantW && tc.h == tc.wantH && !bytes.Equal(raw, b.Bytes()) {
+				t.Fatal("in-budget image was re-encoded")
+			}
+			original, err := os.ReadFile(filepath.Join(dir, artifact))
+			if err != nil || !bytes.Equal(original, b.Bytes()) {
+				t.Fatalf("original not preserved: %v", err)
+			}
+		})
+	}
+}
+
+func TestViewImageFileLimit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "size.png")
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	view := (Workspace{Dir: dir}).Tools("view_image")[0].(tool.ImageTool)
+	for _, size := range []int64{(3 << 20) + 1, (32 << 20) + 1} {
+		if err := os.Truncate(path, size); err != nil {
+			t.Fatal(err)
+		}
+		_, images, err := view.ExecuteWithImages(context.Background(), argsJSON(t, map[string]any{"path": "size.png"}))
+		if size > 32<<20 {
+			if err == nil || len(images) != 0 {
+				t.Fatal("accepted image over 32 MiB")
+			}
+		} else if err != nil || len(images) != 1 {
+			t.Fatalf("image over 3 MiB failed: %v", err)
 		}
 	}
 }

@@ -3,6 +3,10 @@
 // GET /context: how full the window is, and what is filling it. The classes
 // are measured with the same estimator the compaction thresholds use.
 export interface ContextBreakdown {
+  upstream?: string;
+  openRouter?: boolean;
+  routeHint?: {name: string; selected: boolean};
+  pendingPreset?: string;
   used: number;
   window: number;
   system: number;

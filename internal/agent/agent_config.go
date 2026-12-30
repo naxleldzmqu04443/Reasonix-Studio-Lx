@@ -44,6 +44,10 @@ type agentConfig struct {
 	// the agent lifetime so user-turn prefixes stay consistent within a
 	// session (the desktop rebuilds agents when the switch changes).
 	sendTimestampsEnabled bool
+	// reasoningLoopGuard mirrors the desktop switch that ends a reasoning
+	// stream whose recent window is mostly repeated lines. Off by default: the
+	// stream keeps its historical unbounded behaviour.
+	reasoningLoopGuard bool
 }
 
 // CompactionBudgets are the fold's explicit verbatim-retention overrides.

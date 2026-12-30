@@ -20,6 +20,7 @@ import (
 	"reasonix/internal/netclient"
 	"reasonix/internal/provider"
 	"reasonix/internal/provider/openai"
+	"reasonix/internal/provider/openrouter"
 )
 
 const (
@@ -103,6 +104,13 @@ func (c Config) mode() string {
 
 // DetectVendor lives in vendor.go (capabilities table): it covers dashscope/
 // deepseek (incl. eu.deepseek.com) / mimo via exact-host matching.
+
+func (c *client) OpenRouterSource() *openrouter.Source {
+	if !openrouter.Official(c.baseURL) || !openrouter.Official(c.requestURL) {
+		return nil
+	}
+	return &openrouter.Source{Name: c.name, Model: c.model, Client: c.http, Key: c.apiKey}
+}
 
 type client struct {
 	name, keyEnv, keySource            string
@@ -249,6 +257,13 @@ func (c *client) ResetContext() {
 }
 
 func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provider.Chunk, error) {
+	if src := c.OpenRouterSource(); src != nil {
+		order, ignore, err := openrouter.New(*src).Route(ctx, req.OpenRouterOrder)
+		if err != nil {
+			return nil, err
+		}
+		req.OpenRouterOrder, req.OpenRouterIgnore = order, ignore
+	}
 	requestCtx := provider.WithRequestAttemptCounter(ctx)
 	body, usedPrevious, wireMessages := c.buildRequestBody(req)
 	resp, err := c.send(requestCtx, body, req.SessionID)
@@ -314,6 +329,12 @@ func isStalePreviousResponseError(err error) bool {
 func (c *client) buildRequestBody(req provider.Request) (map[string]any, bool, []provider.Message) {
 	messages := provider.SanitizeToolPairing(provider.ModelMessages(req.Messages))
 	body := map[string]any{"model": c.model, "stream": true}
+	if c.OpenRouterSource() != nil {
+		body["model"] = openrouter.WireModel(c.model)
+	}
+	if len(req.OpenRouterOrder) > 0 && c.OpenRouterSource() != nil {
+		body["provider"] = openrouter.Policy(nil, req.OpenRouterOrder, req.OpenRouterIgnore)
+	}
 
 	effort := strings.ToLower(strings.TrimSpace(c.effort))
 	switch effort {
@@ -518,7 +539,8 @@ func usageFromResponse(response *sseResponse) *provider.Usage {
 	if total == 0 {
 		total = u.InputTokens + u.OutputTokens
 	}
-	return &provider.Usage{PromptTokens: u.InputTokens, CompletionTokens: u.OutputTokens, TotalTokens: total, CacheHitTokens: cached, CacheMissTokens: miss, ReasoningTokens: reasoning}
+	return &provider.Usage{ReportedCostUSD: provider.ReportedCost(u.Cost),
+		PromptTokens: u.InputTokens, CompletionTokens: u.OutputTokens, TotalTokens: total, CacheHitTokens: cached, CacheMissTokens: miss, ReasoningTokens: reasoning}
 }
 
 // responsesAuthCodes maps the protocol's credential error codes to the status
@@ -544,11 +566,12 @@ func authErrorFromResponse(c *client, responseError *sseError) error {
 }
 
 type sseEvent struct {
-	Type      string `json:"type"`
-	Delta     string `json:"delta"`
-	Text      string `json:"text"`
-	Refusal   string `json:"refusal"`
-	Arguments string `json:"arguments"`
+	Provider  json.RawMessage `json:"provider"`
+	Type      string          `json:"type"`
+	Delta     string          `json:"delta"`
+	Text      string          `json:"text"`
+	Refusal   string          `json:"refusal"`
+	Arguments string          `json:"arguments"`
 	// Code and Message ride the protocol's top-level `error` event, which is
 	// not a response event and carries no response object to read them from.
 	Code         string       `json:"code"`
@@ -581,6 +604,8 @@ func (i *sseItem) UnmarshalJSON(data []byte) error {
 }
 
 type sseResponse struct {
+	Model             json.RawMessage   `json:"model"`
+	Provider          json.RawMessage   `json:"provider"`
 	ID                string            `json:"id"`
 	Usage             *sseUsage         `json:"usage"`
 	Error             *sseError         `json:"error"`
@@ -595,9 +620,10 @@ type sseError struct {
 	Code    string `json:"code"`
 }
 type sseUsage struct {
-	InputTokens        int `json:"input_tokens"`
-	OutputTokens       int `json:"output_tokens"`
-	TotalTokens        int `json:"total_tokens"`
+	Cost               json.RawMessage `json:"cost"`
+	InputTokens        int             `json:"input_tokens"`
+	OutputTokens       int             `json:"output_tokens"`
+	TotalTokens        int             `json:"total_tokens"`
 	InputTokensDetails *struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"input_tokens_details"`

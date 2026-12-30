@@ -149,6 +149,7 @@ func mergeCompactionUsage(first, second *provider.Usage) *provider.Usage {
 		return first
 	}
 	merged := *first
+	merged.AddReportedCost(second)
 	merged.PromptTokens += second.PromptTokens
 	merged.CompletionTokens += second.CompletionTokens
 	merged.TotalTokens += second.TotalTokens

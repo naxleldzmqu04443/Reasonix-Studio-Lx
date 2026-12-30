@@ -239,6 +239,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
   const send = () => {
     const v = text.trim();
     if (!v && shots.length === 0) return;
+    console.log("[composer] send", JSON.stringify({ chars: v.length, shots: shots.length }));
     const refs = shots.flatMap((c) => {
       if (c.k !== "image") return [];
       if (c.serialized) return [c.serialized];
@@ -256,6 +257,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
     shots.forEach(releaseChip);
     setShots([]);
     void onSubmit(line).then((sent) => {
+      console.log("[composer] send result", sent);
       // The chips are gone with their object URLs, but line still carries their
       // refs as text — putting it back returns everything the turn was made of.
       if (!sent) setText((current) => [line, current].filter(Boolean).join("\n\n"));
@@ -469,7 +471,7 @@ export function Composer({ port, status, running, canContinueResponse, resized, 
         ref={box}
         rows={1}
         value={text}
-        placeholder={t("交待一个任务，回车发送…　/ 调用命令与技能，@ 引用文件")}
+        placeholder={t("有什么可以做的吗？")}
         role="combobox"
         aria-expanded={menu.open}
         aria-controls="slashmenu"

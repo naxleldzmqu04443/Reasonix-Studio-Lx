@@ -21,6 +21,9 @@ type samplingRequest struct {
 }
 
 func (a *Agent) streamProviderRequest(ctx context.Context, req provider.Request) (<-chan provider.Chunk, error) {
+	if route := a.sess.router.Load(); route != nil && req.OpenRouterOrder == nil {
+		req.OpenRouterOrder = route.Override()
+	}
 	return a.svc.prov.Stream(ctx, req)
 }
 

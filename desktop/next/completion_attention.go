@@ -18,6 +18,17 @@ func (a *App) NotifyCompletion(title string) {
 	_ = notify.NewPlatformSender().Send(notify.Message{Title: "Reasonix Studio", Body: title + " 已完成"})
 }
 
+// NotifyAsk mirrors NotifyCompletion for a turn that is waiting on the reader
+// instead of having finished: the same visibility rule decides whether it is
+// worth interrupting.
+func (a *App) NotifyAsk(title string) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "会话"
+	}
+	_ = notify.NewPlatformSender().Send(notify.Message{Title: "Reasonix Studio", Body: title + " 需要你决定"})
+}
+
 func (a *App) SetUnreadCount(count int) error {
 	if count < 0 {
 		count = 0

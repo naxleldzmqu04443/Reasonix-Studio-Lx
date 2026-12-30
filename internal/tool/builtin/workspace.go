@@ -70,7 +70,10 @@ func (w Workspace) Tools(enabled ...string) []tool.Tool {
 	forbidRoots := realRoots(w.ForbidReadRoots)
 
 	overrides := map[string]tool.Tool{
+		"view_video":    sheetTool{name: "view_video", workDir: w.Dir, paths: w.ReadPaths, forbidRoots: forbidRoots},
+		"merge_images":  sheetTool{name: "merge_images", workDir: w.Dir, paths: w.ReadPaths, forbidRoots: forbidRoots},
 		"view_image":    viewImage{workDir: w.Dir, paths: w.ReadPaths, forbidRoots: forbidRoots},
+		"show_file":     showFile{workDir: w.Dir, paths: w.ReadPaths, forbidRoots: forbidRoots},
 		"show_image":    showImage{workDir: w.Dir, paths: w.ReadPaths, forbidRoots: forbidRoots},
 		"read_file":     readFile{workDir: w.Dir, paths: w.ReadPaths, forbidRoots: forbidRoots, overlay: w.FileOverlay},
 		"write_file":    writeFile{workDir: w.Dir, roots: roots, guard: w.SessionGuard, managed: w.ManagedConfig, sessionTemp: w.SessionTemp, overlay: w.FileOverlay, receipt: w.FileWriteReceipt},

@@ -8,15 +8,16 @@ import "reasonix/internal/provider"
 // Each figure uses the estimator the compaction thresholds use, so the parts
 // describe the same prompt the gauge does.
 type ContextBreakdown struct {
-	System          int `json:"system"` // system prompt: base instructions, memory, skills
-	Tools           int `json:"tools"`  // tool schemas the provider is sent
-	User            int `json:"user"`   // what the user typed
-	Reply           int `json:"reply"`  // what the model said
-	Output          int `json:"output"` // what tools returned
-	Total           int `json:"total"`
-	Window          int `json:"window"`
-	CompactAt       int `json:"compact_at"`
-	CompactionCount int `json:"compaction_count"`
+	Upstream        string `json:"upstream,omitempty"`
+	System          int    `json:"system"` // system prompt: base instructions, memory, skills
+	Tools           int    `json:"tools"`  // tool schemas the provider is sent
+	User            int    `json:"user"`   // what the user typed
+	Reply           int    `json:"reply"`  // what the model said
+	Output          int    `json:"output"` // what tools returned
+	Total           int    `json:"total"`
+	Window          int    `json:"window"`
+	CompactAt       int    `json:"compact_at"`
+	CompactionCount int    `json:"compaction_count"`
 	// ImageCount is how many images the next request would carry; a gateway
 	// rejects the whole request past its own cap, so this is what the image
 	// fold is measured against.
@@ -39,6 +40,12 @@ func (a *Agent) ContextBreakdown() ContextBreakdown {
 	a.sess.compactionMu.Lock()
 	out.CompactionCount = a.sess.compactionState.CompactionCount
 	a.sess.compactionMu.Unlock()
+	if route := a.sess.upstream.Load(); route != nil {
+		out.Upstream = route.current
+		if out.Upstream == "" {
+			out.Upstream = route.known
+		}
+	}
 	out.RequestCount = int(a.sess.requestCount.Load())
 	out.ImageCount = messagesImageCount(visible)
 	for _, class := range []struct {

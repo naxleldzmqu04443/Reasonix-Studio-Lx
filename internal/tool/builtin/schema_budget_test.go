@@ -15,8 +15,11 @@ import (
 // view_image adds model-side inspection and show_image adds deliberately
 // constrained user-side presentation. Recall was rewritten with a search
 // surface and the schedule_create/delete/list reminders were added, so the
-// measured inventory grew; 6400 keeps the same guard margin above it.
-const builtinSchemaTokenBudget = 6400
+// measured inventory grew; show_file adds a bilingual description and a bounded tuple list.
+// The bilingual video and image-grid schemas add 547 tokens for vision models.
+// view_video now documents the crop workflow and its JSON shape so the model stops
+// re-calling it to read small text (2026-12-29).
+const builtinSchemaTokenBudget = 7300
 
 func TestBuiltinSchemaSurfaceStaysWithinBudget(t *testing.T) {
 	r := tool.NewRegistry()

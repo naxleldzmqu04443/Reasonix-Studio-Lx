@@ -471,6 +471,16 @@ func (c *Config) DesktopShowImageEnabled() bool {
 	return c == nil || c.Desktop.ShowImageEnabled == nil || *c.Desktop.ShowImageEnabled
 }
 
+func (c *Config) DesktopShowFileEnabled() bool {
+	return c == nil || c.Desktop.ShowFileEnabled == nil || *c.Desktop.ShowFileEnabled
+}
+func (c *Config) DesktopViewVideoEnabled() bool {
+	return c == nil || c.Desktop.ViewVideoEnabled == nil || *c.Desktop.ViewVideoEnabled
+}
+func (c *Config) DesktopMergeImagesEnabled() bool {
+	return c == nil || c.Desktop.MergeImagesEnabled == nil || *c.Desktop.MergeImagesEnabled
+}
+
 // DesktopBuiltinTimerEnabled defaults on so existing installations gain the
 // built-in reminder tool without a migration write.
 func (c *Config) DesktopBuiltinTimerEnabled() bool {
@@ -500,6 +510,12 @@ func (c *Config) DesktopWaitTimeoutHintEnabled() bool {
 // unless the desktop timestamp switch is explicitly turned off.
 func (c *Config) DesktopSendTimestampsEnabled() bool {
 	return c == nil || c.Desktop.SendTimestampsEnabled == nil || *c.Desktop.SendTimestampsEnabled
+}
+
+// DesktopReasoningLoopGuardEnabled defaults on: a stream whose recent window
+// is mostly repeated lines is ended unless the switch is explicitly turned off.
+func (c *Config) DesktopReasoningLoopGuardEnabled() bool {
+	return c == nil || c.Desktop.ReasoningLoopGuardEnabled == nil || *c.Desktop.ReasoningLoopGuardEnabled
 }
 
 // DesktopConversationWidth returns the normalized desktop conversation width.

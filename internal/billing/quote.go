@@ -134,6 +134,7 @@ type UsageTokens struct {
 
 // QuoteInput drives a single CostQuote computation.
 type QuoteInput struct {
+	ReportedCostUSD    *Amount
 	Usage              UsageTokens
 	Rates              RateCard
 	OccurredAt         time.Time
@@ -225,7 +226,15 @@ func newQuoteBuildState(in QuoteInput) *quoteBuildState {
 	if fingerprint == "" {
 		fingerprint = PricingFingerprint(in.Rates)
 	}
-	amount := OriginalCostAmount(in.Rates, in.Usage)
+	var amount Amount
+	if in.ReportedCostUSD != nil {
+		amount = *in.ReportedCostUSD
+		currency = "USD"
+		fingerprint = "usage.cost:USD"
+		in.CatalogSource = "usage.cost"
+	} else {
+		amount = OriginalCostAmount(in.Rates, in.Usage)
+	}
 	q := CostQuote{
 		Original:           MoneyOf(amount, currency),
 		Valuations:         map[string]Valuation{},
@@ -249,6 +258,11 @@ func newQuoteBuildState(in QuoteInput) *quoteBuildState {
 	state := &quoteBuildState{
 		input: in, currency: currency, amount: amount, occurred: occurred,
 		valuationFailures: map[string]string{}, quote: q,
+	}
+	// A reported charge already includes provider discounts and cache rates.
+	if in.ReportedCostUSD != nil {
+		state.quote.Estimated = false
+		return state
 	}
 	if !usageHasFacts(in.Usage) {
 		state.markIncomplete("missing_price_or_usage")
@@ -479,7 +493,7 @@ func emptyAggregate(display string) CostQuote {
 
 func newQuoteAccumulator(display string) *quoteAccumulator {
 	return &quoteAccumulator{
-		out:     CostQuote{Valuations: map[string]Valuation{}, Estimated: true},
+		out:     CostQuote{Valuations: map[string]Valuation{}},
 		display: NormalizeCurrency(display), totals: map[string]Amount{}, originalTotals: map[string]Amount{},
 		originalComplete: true, costFactsComplete: true, displayComplete: true,
 		modes: map[string]struct{}{},
@@ -494,6 +508,7 @@ func (a *quoteAccumulator) add(quote CostQuote) {
 			a.out.IncompleteReason = quote.IncompleteReason
 		}
 	}
+	a.out.Estimated = a.out.Estimated || quote.Estimated
 	a.out.LegacyEstimate = a.out.LegacyEstimate || quote.LegacyEstimate
 	if quote.BillingMode != "" {
 		a.modes[quote.BillingMode] = struct{}{}

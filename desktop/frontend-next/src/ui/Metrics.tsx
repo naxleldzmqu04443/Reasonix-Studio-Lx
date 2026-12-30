@@ -1,3 +1,4 @@
+import type { RateTrail } from "./num";
 import { memo, useMemo } from "react";
 import { t } from "../i18n";
 import type { AgentPort, ContextBreakdown, JobEntry, McpEntry, WorkspaceChanges } from "../port/port";
@@ -24,6 +25,7 @@ interface Props {
   jobs: JobEntry[];
   mcp: McpEntry[];
   rate: number;
+  rateTrail: RateTrail;
   done: boolean;
   tree: WorkspaceChanges | null;
   ctx: ContextBreakdown | null;
@@ -58,6 +60,7 @@ const Rail = memo(function Rail({
   jobs,
   mcp,
   rate,
+  rateTrail,
   done,
   tree,
   ctx,
@@ -76,12 +79,12 @@ const Rail = memo(function Rail({
         <div className="lbl">{t("度量")}</div>
       </div>
       <div className="scroll">
-        <Cache metrics={metrics} rate={rate} done={done} />
+        <Cache metrics={metrics} rate={rate} rateTrail={rateTrail} done={done} />
         <div className="compaction-group">
           <Context ctx={ctx} />
           <Compactions ctx={ctx} />
         </div>
-        <Runtime milliseconds={runDurationMs} requests={ctx?.requestCount ?? 0} />
+        <Runtime port={port} enabled={ctx?.openRouter} upstream={ctx?.upstream} hint={ctx?.routeHint} milliseconds={runDurationMs} requests={ctx?.requestCount ?? 0} />
         <Agents tasks={tasks} />
         <Schedules port={port} />
         <Jobs jobs={jobs} />

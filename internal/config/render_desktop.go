@@ -69,6 +69,15 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	if c.Desktop.ShowImageEnabled != nil {
 		fmt.Fprintf(b, "show_image_enabled = %t   # desktop: expose the display-only show_image tool\n", c.DesktopShowImageEnabled())
 	}
+	if c.Desktop.ShowFileEnabled != nil {
+		fmt.Fprintf(b, "show_file_enabled = %t   # desktop: expose the display-only show_file tool\n", c.DesktopShowFileEnabled())
+	}
+	if c.Desktop.ViewVideoEnabled != nil {
+		fmt.Fprintf(b, "view_video_enabled = %t   # desktop: expose the view_video tool\n", c.DesktopViewVideoEnabled())
+	}
+	if c.Desktop.MergeImagesEnabled != nil {
+		fmt.Fprintf(b, "merge_images_enabled = %t   # desktop: expose the merge_images tool\n", c.DesktopMergeImagesEnabled())
+	}
 	if c.Desktop.BuiltinTimerEnabled != nil {
 		fmt.Fprintf(b, "builtin_timer_enabled = %t   # desktop: durable AI-created conversation reminders\n", c.DesktopBuiltinTimerEnabled())
 	}
@@ -77,6 +86,9 @@ func renderDesktopSection(b *strings.Builder, c *Config) {
 	}
 	if c.Desktop.BuiltinBrowserAllowInvalidCertificates != nil {
 		fmt.Fprintf(b, "builtin_browser_allow_invalid_certificates = %t   # desktop: authorize explicit isolated browser contexts to ignore HTTPS certificate errors\n", c.DesktopBuiltinBrowserAllowInvalidCertificates())
+	}
+	if c.Desktop.ReasoningLoopGuardEnabled != nil {
+		fmt.Fprintf(b, "reasoning_loop_guard_enabled = %t   # desktop: end a reasoning stream whose recent window is mostly repeated lines\n", c.DesktopReasoningLoopGuardEnabled())
 	}
 	if c.Desktop.WaitTimeoutHintEnabled != nil {
 		fmt.Fprintf(b, "wait_timeout_hint_enabled = %t   # desktop: system-prompt hint to bound wait calls with timeout_seconds\n", c.DesktopWaitTimeoutHintEnabled())

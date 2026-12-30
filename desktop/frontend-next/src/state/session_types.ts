@@ -34,6 +34,8 @@ export interface Metrics {
   miss: number;
   out: number;
   bySource: Record<string, number>;
+  costs?: Record<string, number>;
+  sourcesByCurrency?: Record<string, Record<string, number>>;
   cost: number;
   currency: string;
 }

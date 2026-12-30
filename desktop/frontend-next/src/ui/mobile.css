@@ -1,0 +1,62 @@
+button.rx-off,button.rx-off svg{color:#8a97a7!important;stroke:currentColor!important}
+button.rx-listening,button.rx-listening svg{color:#319dff!important;stroke:currentColor!important}
+button.rx-linked,button.rx-linked svg{color:#ffbb43!important;stroke:currentColor!important}
+.rx-back{position:fixed;inset:0;z-index:9999;background:#05091499;display:grid;place-items:center;-webkit-app-region:no-drag}
+.rx-back section{box-sizing:border-box;width:min(370px,92vw);max-height:90vh;overflow:auto;background:#131922;color:#ebf2ff;padding:20px;border:1px solid #333c4a;border-radius:16px;font:14px/1.6 system-ui;box-shadow:0 20px 72px #0007}
+.rx-back header,.rx-back label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rx-back b{font-size:18px}.rx-back span{margin-left:auto;color:#65b8ff}
+.rx-back fieldset{padding:8px 0;border:0;border-block:1px solid #303b4b}
+.rx-back label{margin:7px 0}.rx-back input,.rx-back select,.rx-back button{background:#232e40;color:inherit;padding:6px 10px;border-radius:7px;border:0;cursor:pointer}
+.rx-back select{width:150px;max-width:60%}
+.rx-back input[type=number]{width:76px}
+.rx-back header .rx-close {
+  display:grid; place-items:center; width:28px; height:28px; padding:0;
+  background:transparent; border:0; outline:none; box-shadow:none; color:#a8b7ce;
+}
+.rx-back header .rx-close:hover,.rx-back header .rx-close:focus-visible {
+  outline:none; box-shadow:none; background:#303e53; color:#fff;
+}
+.rx-back p{font-size:13px;color:#a8b7ce;margin:10px 0;overflow-wrap:anywhere}
+.rx-back article{text-align:center}.rx-back img{width:192px;margin:14px auto 0;border-radius:6px}
+.rx-back button.rx-toggle{background:#297ce2;width:100%;padding:10px;font-weight:600;margin-top:15px}
+.rx-back nav.rx-tabs{display:flex;gap:20px;margin:13px 0 0}
+.rx-back nav.rx-tabs button{background:none;color:#95a6bf;border-radius:0;padding:7px 3px;border-bottom:2px solid transparent;font-weight:600}
+.rx-back nav.rx-tabs button[aria-pressed=true]{color:#edf3ff;border-color:#ffbb43}
+.rx-back fieldset{margin:0;min-width:0}
+.rx-back fieldset input:not([type=number]){min-width:0;width:65%;cursor:text}
+.rx-back .rx-verified,.rx-back .rx-actions{display:flex;align-items:center;justify-content:space-between;margin:8px 0;gap:5px}
+.rx-back .rx-verified small{color:#54cd93}
+.rx-back .rx-verified button,.rx-back .rx-actions button,.rx-back button.rx-renew{background:none;color:#83bcff;font-size:12px;padding:4px}
+.rx-back .rx-renew{display:block;margin:7px auto}
+.rx-back button:disabled{opacity:.5;cursor:default}
+.rx-back fieldset:disabled input,.rx-back fieldset:disabled select{opacity:.8}
+.rx-back img{display:block}
+.rx-back article button{font-size:13px}
+.rx-back section [role=alert]{color:#ffc46f}
+.rx-back .rx-address,.rx-back .rx-token textarea{
+  box-sizing:border-box;field-sizing:content;min-width:0;min-height:32px;resize:none;
+  font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
+  word-break:break-all;overflow:hidden;padding:6px 10px;margin:0;border:0;border-radius:7px;
+  background:#232e40;color:inherit;cursor:text;user-select:text;
+}
+.rx-back .rx-address{flex:0 0 65%;width:65%}
+.rx-back .rx-token textarea{flex:1;width:0;padding-right:4px;background:transparent;outline:none}
+.rx-back .rx-token button:disabled{opacity:1}
+
+.rx-back{animation:rx-fade .16s ease-out}
+.rx-back section{animation:rx-appear .2s ease-out}
+.rx-back article img{width:min(270px,100%);image-rendering:pixelated}
+.rx-back .rx-confirm{padding:10px 12px;background:#242d3b;border-radius:9px;text-align:right}
+.rx-back .rx-confirm p{margin:0 0 8px;color:#ffcd78;text-align:left}
+.rx-back .rx-confirm button:last-child{background:#297ce2;margin-left:8px}
+.rx-back .rx-actions svg{display:block}
+@keyframes rx-fade{from{opacity:0}}
+@keyframes rx-appear{from{transform:translateY(7px) scale(.97)}}
+
+.rx-back .rx-credentials{border-top:0;padding:0 0 6px}
+.rx-back .rx-secret{display:flex;align-items:center;background:#232e40;width:65%;border-radius:7px;color:inherit;min-width:0;padding-right:4px}
+.rx-back .rx-secret:focus-within{box-shadow:0 0 0 1px #65b8ff}
+.rx-back .rx-secret input:not([type=number]){flex:1;background:transparent;outline:none;padding-right:2px}
+.rx-back .rx-secret button{flex:none;display:grid;place-items:center;width:25px;height:27px;padding:0;background:transparent;color:#a8b7ce}
+.rx-back .rx-secret button:hover{color:#fff;background:#36445a}
+.rx-back .rx-secret svg{width:16px;height:16px;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;fill:none}

@@ -21,7 +21,7 @@ import (
 	"reasonix/internal/visionimage"
 )
 
-const viewImageMaxBytes = 3 << 20
+const viewImageMaxBytes = 32 << 20
 const viewImageMaxPixels = 40_000_000
 
 type viewImage struct {
@@ -33,7 +33,7 @@ type viewImage struct {
 func init()                    { tool.RegisterBuiltin(viewImage{}) }
 func (viewImage) Name() string { return "view_image" }
 func (viewImage) Description() string {
-	return "Visually inspect a local PNG, JPEG, GIF, or WebP only when pixels are necessary. Avoid calls when text, metadata, tool output, or prior inspection suffices; never use it redundantly. Use this instead of read_file for necessary image inspection. Limits: 3 MiB and 40 million pixels."
+	return "Visually inspect a local PNG, JPEG, GIF, or WebP only when pixels are necessary. Avoid calls when text, metadata, tool output, or prior inspection suffices; never use it redundantly. Use this instead of read_file for necessary image inspection. Up to 32 MiB and 40 million source pixels. Images over 4096 px on either side are scaled proportionally."
 }
 func (viewImage) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"Image file path"}},"required":["path"]}`)
@@ -75,17 +75,23 @@ func (v viewImage) ExecuteWithImageArtifact(ctx context.Context, args json.RawMe
 	if !info.Mode().IsRegular() {
 		return "", nil, "", fmt.Errorf("%s is not a regular image file", rp.DisplayPath)
 	}
+	if info.Size() > viewImageMaxBytes {
+		return "", nil, "", fmt.Errorf("image exceeds 32 MiB file limit")
+	}
 	f, err := os.Open(rp.Path)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("read %s: %s", rp.DisplayPath, rp.ErrorText(err))
 	}
 	defer f.Close()
-	data, err := io.ReadAll(f)
+	data, err := io.ReadAll(io.LimitReader(f, viewImageMaxBytes+1))
 	if err != nil {
 		return "", nil, "", fmt.Errorf("read %s: %s", rp.DisplayPath, rp.ErrorText(err))
 	}
 	if err := ctx.Err(); err != nil {
 		return "", nil, "", err
+	}
+	if len(data) > viewImageMaxBytes {
+		return "", nil, "", fmt.Errorf("image exceeds 32 MiB file limit")
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -99,9 +105,12 @@ func (v viewImage) ExecuteWithImageArtifact(ctx context.Context, args json.RawMe
 		return "", nil, "", fmt.Errorf("unsupported image format %q", format)
 	}
 	originalData, originalMIME := data, mime
-	data, mime, err = visionimage.Fit(data, mime)
+	data, mime, err = visionimage.FitViewImage(data, mime)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("image cannot enter the model context: %w", err)
+	}
+	if len(data) > viewImageMaxBytes {
+		return "", nil, "", fmt.Errorf("scaled image exceeds 32 MiB, crop or compress it first")
 	}
 	artifactPath, err := archiveViewImage(v.workDir, originalData, originalMIME)
 	if err != nil {

@@ -29,7 +29,10 @@ This document records the provider-visible contract for Reasonix compile-time bu
 | `schedule_list` | true | List active reminders for this conversation, including their ids and next trigger times. |
 | `todo_write` | true | Record and update a structured task list for the current work. Send the COMPLETE list every call - it replaces the previous one. Use it to plan multi-step work and show progress: keep exactly one item in_progress at a time, and flip an item to completed the moment it's done (don't batch completions). Skip it for trivial single-step tasks. |
 | `update_goal` | true | Report this turn's disposition for the active goal: `continue` (work is ongoing - give a concrete next_action), `complete` (fully done and verified), or `blocked` (only the user can unblock). An optional `completion` account may accompany `complete`: `verified` commands are reconciled against the session's real receipts, while `unverified` and `risks` are declarations the host cannot infer. The host validates the claim against Delivery acceptance criteria and budget and decides whether to continue automatically. Outside an active goal turn the call fails closed without changing any state. |
-| `view_image` | true | Read a local PNG, JPEG, GIF, or WebP image by path and return visual content to the current image-capable model. Use this for image paths instead of read_file. Maximum file size: 3 MiB; maximum dimensions: 40 million pixels. |
+| `view_image` | true | Read a local PNG, JPEG, GIF, or WebP image by path and return visual content to the current image-capable model. Use this for image paths instead of read_file. The source and model image may each be up to 32 MiB. Source images may contain up to 40 million pixels. The model receives a proportional copy with a longest edge of at most 4096 px. The archive retains the original. |
+| `view_video` | true | Sample local video using the desktop decoder. Returns timestamped PNG grids and JSON coordinates. Visuals only. |
+| `merge_images` | true | Inspect local images as numbered PNG grids in input order with JSON coordinates. |
+| `show_file` | true | Share existing files for download using `{"files":[["name","path","format"]]}`. Use `show_image` to display image content. |
 | `show_image` | true | Display an existing local image inline only when seeing it materially helps the user; it presents the image without analyzing it or returning pixels to the model. |
 | `wait` | true | Block until background jobs finish, then return each job's status and final output/answer. Use to collect the result of a task(run_in_background) or bash(run_in_background) before continuing. Omit job_ids to wait for every running job. |
 | `web_fetch` | true | Fetch a URL over HTTPS/HTTP and return its text content. HTML pages are reduced to readable text; JSON / plain text / markdown bodies come back verbatim. Use to read documentation pages, API responses, or source files hosted somewhere the local filesystem can't reach. |
@@ -131,7 +134,7 @@ flags and canonical schemas.
 Every execution setting starts with the same lean provider-visible core: direct
 coding tools, background-shell lifecycle tools, and the stable capability proxy:
 
-`bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `show_image`, `view_image`, `wait`,
+`bash`, `bash_output`, `edit_file`, `kill_shell`, `read_file`, `show_file`, `show_image`, `view_image`, `view_video`, `merge_images`, `wait`,
 `write_file`, `compress`, `recall` and `context_budget` (when registered), and
 `use_capability`.
 
@@ -142,3 +145,14 @@ registry for dispatch. The model lists, inspects, calls, or declines them via
 host planning / verification / review policy, not which tools appear on the
 provider-visible surface. The retired `connect_tool_source` path is no longer
 registered.
+
+## Visual grids
+
+Both tools default on for image-capable models. Desktop preferences `view_video_enabled` and `merge_images_enabled` control them independently. Video requires the Electron host and one of its supported local video codecs. Neither tool runs external programs.
+
+- `view_video` takes `videoPath`, `startSecond` (0), `blockSecond` (0.5) and `duration` (default 15 seconds, 0 to sample through the end of the video). The time range excludes the end and stops at the end of the video. Timestamps are sample positions, not encoded frame numbers.
+- `merge_images` takes `imagePaths` in reading order. Each input must meet the `view_image` size limits.
+- Set `crop` to `{"x":0,"y":0,"width":640,"height":360}` to extract a source-pixel rectangle before scaling. For image lists it must fit every source.
+- `scale` and `columnCount` default to 0 for automatic selection. A positive scale requests an output ratio. A positive column count fixes the row length except for short pages. The 4096 px edge limit includes labels. `showBorder` adds transparent 5 px gutters. Labels occupy 24 px above each picture.
+- Auto mode balances the frame counts across pages. Video pages normally fit up to 16 samples, more for small crops. With 4 or more frames per page, automatic layout favors multiple rows and columns. Use a crop for fine details if the model downsamples the grid. Image lists still target a 360 px short side within a 1.52 megapixel picture budget. A call accepts up to 600 frames or images. `page` selects one 1-based page. By default pages are returned in order up to 32 MiB of PNG data. When `nextPage` is present, pass that page number with the same arguments.
+- `pages[].grid` is [rows, columns]. `frameFields` describes each tuple. Coordinates are measured from the upper left of that PNG and exclude labels and padding. Indices are 1-based across pages. Use the actual rectangle dimensions when converting back to source coordinates.

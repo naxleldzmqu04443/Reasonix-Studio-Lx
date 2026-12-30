@@ -24,9 +24,13 @@ type DesktopConfig struct {
 	DisplayMode                            string            `toml:"display_mode"`                               // standard|compact (legacy "minimal" maps to compact); transcript display mode
 	ImageInputEnabled                      *bool             `toml:"image_input_enabled"`                        // nil/true enables user images and the built-in view_image tool
 	ShowImageEnabled                       *bool             `toml:"show_image_enabled"`                         // nil/true exposes the display-only show_image tool
+	ShowFileEnabled                        *bool             `toml:"show_file_enabled"`                          // nil/true exposes the display-only show_file tool
+	ViewVideoEnabled                       *bool             `toml:"view_video_enabled"`                         // nil/true exposes the view_video tool
+	MergeImagesEnabled                     *bool             `toml:"merge_images_enabled"`                       // nil/true exposes the merge_images tool
 	BuiltinTimerEnabled                    *bool             `toml:"builtin_timer_enabled"`                      // nil/true exposes durable AI-created conversation reminders
 	BuiltinBrowserEnabled                  *bool             `toml:"builtin_browser_enabled"`                    // nil/true exposes the bundled Chromium browser tools
 	BuiltinBrowserAllowInvalidCertificates *bool             `toml:"builtin_browser_allow_invalid_certificates"` // nil/false authorizes explicit isolated contexts to ignore HTTPS errors
+	ReasoningLoopGuardEnabled              *bool             `toml:"reasoning_loop_guard_enabled"`               // nil/false keeps the unbounded reasoning stream; true ends a stream whose recent window is mostly repeated lines
 	WaitTimeoutHintEnabled                 *bool             `toml:"wait_timeout_hint_enabled"`                  // nil/true appends the background-job wait hint to the system prompt
 	SendTimestampsEnabled                  *bool             `toml:"send_timestamps_enabled"`                    // nil/true prefixes each user turn with its [yyyy-MM-dd HH:mm] send time; false keeps turns byte-identical
 	PreserveViewImages                     bool              `toml:"preserve_view_images"`                       // deprecated compatibility field; view_image now always archives its input
@@ -71,6 +75,22 @@ func (c *Config) SetDesktopShowImageEnabled(enabled bool) error {
 	return nil
 }
 
+func (c *Config) SetDesktopShowFileEnabled(enabled bool) error {
+	c.Desktop.ShowFileEnabled = new(bool)
+	*c.Desktop.ShowFileEnabled = enabled
+	return nil
+}
+func (c *Config) SetDesktopViewVideoEnabled(enabled bool) error {
+	c.Desktop.ViewVideoEnabled = new(bool)
+	*c.Desktop.ViewVideoEnabled = enabled
+	return nil
+}
+func (c *Config) SetDesktopMergeImagesEnabled(enabled bool) error {
+	c.Desktop.MergeImagesEnabled = new(bool)
+	*c.Desktop.MergeImagesEnabled = enabled
+	return nil
+}
+
 // SetDesktopWaitTimeoutHintEnabled controls the system-prompt hint that tells
 // the model to bound wait calls with timeout_seconds.
 func (c *Config) SetDesktopWaitTimeoutHintEnabled(enabled bool) error {
@@ -94,6 +114,14 @@ func (c *Config) SetDesktopBuiltinBrowserEnabled(enabled bool) error {
 func (c *Config) SetDesktopBuiltinBrowserAllowInvalidCertificates(enabled bool) error {
 	c.Desktop.BuiltinBrowserAllowInvalidCertificates = new(bool)
 	*c.Desktop.BuiltinBrowserAllowInvalidCertificates = enabled
+	return nil
+}
+
+// SetDesktopReasoningLoopGuardEnabled controls the streaming repetition guard
+// that ends a reasoning stream once its recent window is mostly repeated lines.
+func (c *Config) SetDesktopReasoningLoopGuardEnabled(enabled bool) error {
+	c.Desktop.ReasoningLoopGuardEnabled = new(bool)
+	*c.Desktop.ReasoningLoopGuardEnabled = enabled
 	return nil
 }
 

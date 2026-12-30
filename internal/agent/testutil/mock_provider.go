@@ -114,14 +114,23 @@ func (p *MockProvider) Stream(ctx context.Context, req provider.Request) (<-chan
 	ch := make(chan provider.Chunk)
 	go func() {
 		defer close(ch)
+		// The reader may have stopped early (a client-side guard cancelled the
+		// stream), so a terminal error is offered with a select rather than a
+		// bare send that would block this goroutine for good.
 		for _, c := range chunks {
 			if err := ctx.Err(); err != nil {
-				ch <- provider.Chunk{Type: provider.ChunkError, Err: err}
+				select {
+				case ch <- provider.Chunk{Type: provider.ChunkError, Err: err}:
+				case <-ctx.Done():
+				}
 				return
 			}
 			select {
 			case <-ctx.Done():
-				ch <- provider.Chunk{Type: provider.ChunkError, Err: ctx.Err()}
+				select {
+				case ch <- provider.Chunk{Type: provider.ChunkError, Err: ctx.Err()}:
+				case <-ctx.Done():
+				}
 				return
 			case ch <- c:
 			}

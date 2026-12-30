@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -65,7 +66,7 @@ func (s *deferredStreamSink) Emit(e event.Event) {
 	if s == nil {
 		return
 	}
-	if s.deferAll {
+	if s.deferAll && e.Kind != event.Upstream {
 		s.events = append(s.events, e)
 		return
 	}
@@ -289,6 +290,8 @@ func (a *Agent) drainSteers() {
 			}
 		}
 		a.sess.conversation.Add(message)
+		// 用户中途插话也是一条新的用户消息：思考循环的计数从这里重新开始。
+		a.turn.reasoningLoopHits = 0
 		a.svc.sink.Emit(event.Event{Kind: event.Steer, Text: display, ItemID: itemID, CheckpointTurn: message.SteerCheckpoint})
 	}
 }
@@ -350,6 +353,17 @@ func (a *Agent) runToolLoop(ctx context.Context, state *turnRuntime) error {
 			a.emitTurnUsage(usage, &cacheDiagnostics, streamed.attemptID)
 			a.countTurnRequest(streamed)
 			a.observeRunBudget(state, usage)
+			// 思考循环：先把提醒塞回去让模型接着做；一次请求里第 3 次命中才真的停。
+			if errors.Is(err, errReasoningLoopDetected) && state.reasoningLoopHits+1 < reasoningLoopMaxHits {
+				state.reasoningLoopHits++
+				a.sess.conversation.Add(provider.Message{
+					Role:      provider.RoleUser,
+					Content:   reasoningLoopReminder(state.turnInput),
+					CreatedAt: time.Now().UnixMilli(),
+				})
+				step--
+				continue
+			}
 			if msg, ok := finishReasonMessage(usage); ok {
 				a.svc.sink.Emit(event.Event{Kind: event.Notice, Level: event.LevelWarn, Text: msg})
 			}

@@ -201,6 +201,11 @@ func (a *Agent) LoadProjectionSidecar(sessionPath string) {
 		a.resetCompactionState()
 		return
 	}
+	if a.sess.upstream.Load() == nil {
+		if name := LoadSessionUpstream(sessionPath); name != "" {
+			a.sess.upstream.Store(&upstreamRoute{current: name, known: name})
+		}
+	}
 	st, ok, err := LoadCompactionState(sessionPath)
 	if err != nil {
 		slog.Warn("agent: load context projection", "err", err)

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"reasonix/internal/shownfile"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"reasonix/internal/jobs"
 	"reasonix/internal/nilutil"
 	"reasonix/internal/provider"
+	"reasonix/internal/provider/openrouter"
 	"reasonix/internal/stats"
 	"reasonix/internal/store"
 )
@@ -508,6 +510,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /history", s.history)
 	mux.HandleFunc("GET /usage", s.usage)
 	mux.HandleFunc("GET /context", s.context)
+	mux.HandleFunc("GET /openrouter", s.openRouterRoutes)
+	mux.HandleFunc("POST /openrouter", s.openRouterRoutes)
 	mux.HandleFunc("POST /submit", s.submit)
 	s.registerExtensionRoutes(mux)
 	s.registerPluginRoutes(mux)
@@ -586,6 +590,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /todos", s.todos)
 	mux.HandleFunc("GET /changes", s.changes)
 	mux.HandleFunc("POST /attachments", s.attachments)
+	mux.HandleFunc("GET /attachments/shown", shownfile.Download)
 	mux.HandleFunc("GET /attachments/preview", s.attachmentPreview)
 	mux.HandleFunc("POST /drop", s.drop)
 	mux.HandleFunc("POST /delete-session", s.deleteSession)
@@ -922,6 +927,7 @@ func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 func (s *Server) context(w http.ResponseWriter, r *http.Request) {
 	used, window := s.ctl().ContextSnapshot()
 	b := s.ctl().ContextBreakdown()
+	router := s.routerSession()
 	writeJSONCached(w, r, struct {
 		Used            int `json:"used"`
 		Window          int `json:"window"`
@@ -934,13 +940,17 @@ func (s *Server) context(w http.ResponseWriter, r *http.Request) {
 		CompactionCount int `json:"compactionCount"`
 		// 每次有响应的模型请求各计一次（重试折叠）；与 agent.ContextBreakdown
 		// 的 request_count 同源，serve 层逐字段转发时别漏。
-		RequestCount int `json:"requestCount"`
+		OpenRouter    bool                  `json:"openRouter,omitempty"`
+		PendingPreset string                `json:"pendingPreset,omitempty"`
+		RouteHint     *openrouter.RouteHint `json:"routeHint,omitempty"`
+		Upstream      string                `json:"upstream,omitempty"`
+		RequestCount  int                   `json:"requestCount"`
 		// 下一次请求会带多少张图片；网关超过自身上限就拒掉整个请求。
 		ImageCount int `json:"imageCount"`
 	}{
 		Used: used, Window: window, System: b.System, Tools: b.Tools, User: b.User,
 		Reply: b.Reply, Output: b.Output, CompactAt: b.CompactAt, CompactionCount: b.CompactionCount,
-		RequestCount: b.RequestCount, ImageCount: b.ImageCount,
+		OpenRouter: router != nil, RouteHint: router.Hint(), PendingPreset: router.PendingPreset(), Upstream: b.Upstream, RequestCount: b.RequestCount, ImageCount: b.ImageCount,
 	})
 }
 

@@ -26,8 +26,15 @@
     "appId": "io.reasonix.studio",
     "productName": "Reasonix Studio",
     "asar": true,
+    "afterPack": "./verify-host.cjs",
+    "beforePack": "./build-desk.cjs",
     "files": [
       "main.cjs",
+      "video_frames.cjs", "video_frames.html", "video_frames.js",
+      "mobile.cjs",
+      "pane_events.cjs",
+      "desk.cjs","desk.html","desk_preload.cjs","desk_stream.js",
+      "relay.cjs",
       "image_preview.cjs",
       "image_preview_preload.cjs",
       "preload.cjs",
@@ -69,5 +76,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     }
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0"
   }
 }

@@ -1,6 +1,9 @@
 package provider
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ChunkType identifies the kind of a streamed increment.
 type ChunkType int
@@ -16,6 +19,7 @@ const (
 	ChunkError                              // an error occurred
 	ChunkResponsesItem                      // a complete provider-issued Responses API output item for stateless replay
 	ChunkProviderTool                       // a tool the provider ran server-side, already finished (ToolCall: ID/Name/Arguments; Text: result)
+	ChunkUpstream                           // Text is the serving provider reported by the gateway
 )
 
 // Chunk is a single streamed event. Read the field matching Type.
@@ -33,4 +37,18 @@ type Chunk struct {
 	ResponsesItem   json.RawMessage // ChunkResponsesItem: opaque validated Responses API output item
 	Usage           *Usage          // ChunkUsage
 	Err             error           // ChunkError
+}
+
+// UpstreamName ignores unrecognized gateway extensions rather than rejecting
+// an otherwise usable response. A name can also arrive after the first delta.
+func UpstreamName(raw json.RawMessage) string {
+	var name string
+	if len(raw) == 0 || json.Unmarshal(raw, &name) != nil {
+		return ""
+	}
+	name = strings.Join(strings.Fields(name), " ")
+	if len(name) > 256 {
+		return ""
+	}
+	return name
 }

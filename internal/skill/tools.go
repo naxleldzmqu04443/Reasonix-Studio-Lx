@@ -101,7 +101,7 @@ func (t *runSkillTool) Execute(ctx context.Context, args json.RawMessage) (strin
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("run_skill: %w", err)
 	}
-	sk = t.store.Prepare(sk)
+	sk = t.store.prepareInvocation(sk)
 	rawArgs := strings.TrimSpace(p.Arguments)
 	opts := SubagentRunOptions{ContinueFrom: strings.TrimSpace(p.Continue), ForkFrom: strings.TrimSpace(p.Fork)}
 	if opts.ContinueFrom != "" && opts.ForkFrom != "" {
@@ -210,7 +210,7 @@ func (t *readOnlySkillTool) Execute(ctx context.Context, args json.RawMessage) (
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("read_only_skill: %w", err)
 	}
-	sk = t.store.Prepare(sk)
+	sk = t.store.prepareInvocation(sk)
 	rawArgs := strings.TrimSpace(p.Arguments)
 	if sk.RunAs == RunSubagent {
 		if t.runner == nil {
@@ -286,6 +286,7 @@ func (*readSkillTool) Schema() json.RawMessage {
 	return json.RawMessage(`{
 "type":"object",
 "properties":{
+  "resource":{"type":"string","description":"Optional relative references/...md to read only that document."},
   "name":{"type":"string","description":"Inline skill identifier as it appears in the pinned Skills index. Just the identifier, not the [🧬 subagent] tag."},
   "arguments":{"type":"string","description":"Optional free-form arguments, appended as an 'Arguments:' line; the skill's own instructions decide how to use them."}
 },
@@ -295,6 +296,7 @@ func (*readSkillTool) Schema() json.RawMessage {
 
 func (t *readSkillTool) Execute(_ context.Context, args json.RawMessage) (string, error) {
 	var p struct {
+		Resource  string `json:"resource"`
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	}
@@ -315,6 +317,9 @@ func (t *readSkillTool) Execute(_ context.Context, args json.RawMessage) (string
 	sk = t.store.Prepare(sk)
 	if sk.RunAs == RunSubagent {
 		return "", fmt.Errorf("read_skill: skill %q is a subagent and must be executed, not read — use run_skill (or the dedicated %s tool)", name, name)
+	}
+	if p.Resource != "" {
+		return readReference(sk, p.Resource)
 	}
 	return renderInline(sk, strings.TrimSpace(p.Arguments)), nil
 }
@@ -360,7 +365,7 @@ func (t *subagentSkillTool) Execute(ctx context.Context, args json.RawMessage) (
 	if err := t.store.ValidateInvocation(sk); err != nil {
 		return "", fmt.Errorf("%s: %w", t.toolName, err)
 	}
-	sk = t.store.Prepare(sk)
+	sk = t.store.prepareInvocation(sk)
 	// A user file overriding the built-in name with runAs:inline would lose
 	// isolation if dispatched here — bounce to run_skill where inline is defined.
 	if sk.RunAs != RunSubagent {
@@ -631,6 +636,7 @@ func Render(sk Skill, args string) string {
 		b.WriteString("\n> " + sk.Description)
 	}
 	b.WriteString("\n(scope: " + string(sk.Scope) + " · " + sk.Path + ")\n\n")
+	b.WriteString(resourceIndex(sk))
 	b.WriteString(sk.Body)
 	if args != "" {
 		b.WriteString("\n\nArguments: " + args)

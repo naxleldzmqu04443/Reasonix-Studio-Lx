@@ -240,7 +240,15 @@ func (h *Hub) Open(ctx context.Context, req OpenRequest) (*Runtime, error) {
 	built.Controller.EnableInteractiveApproval()
 	// Ask/Auto/YOLO is a posture the user set on the window, not a per-session
 	// default, so a pane opened later starts where the others already are.
-	if mode := h.approvalPosture(); mode != "" {
+	// With no pane left to inherit from, fall back to the desktop default in
+	// the config (instead of leaving the boot default, ask, in place).
+	mode := h.approvalPosture()
+	if mode == "" {
+		if cfg, err := config.Load(); err == nil {
+			mode = cfg.DesktopDefaultToolApprovalMode()
+		}
+	}
+	if mode != "" {
 		built.Controller.SetToolApprovalMode(mode)
 	}
 	// Own the session file for as long as this pane lives, so a second pane —

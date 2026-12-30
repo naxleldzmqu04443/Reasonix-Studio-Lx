@@ -1,4 +1,4 @@
-import type { Receipt, Tool, WireEvent } from "../port/wire";
+import type { CostQuote, Receipt, Tool, WireEvent } from "../port/wire";
 import { estimateTokens, sample } from "../port/tokens";
 import type { HistoryMessage } from "../port/port";
 import { t } from "../i18n";
@@ -229,7 +229,7 @@ export function reduce(s: SessionState, ev: SessionEvent): SessionState {
 export type SessionEvent =
   | WireEvent
   | { kind: "__restore"; items: Item[]; plan: PlanStep[] }
-  | { kind: "__totals"; hit: number; miss: number; cost?: number }
+  | { kind: "__totals"; hit: number; miss: number; cost?: number; quote?: CostQuote }
   | { kind: "__continue"; value: boolean }
   | { kind: "__error"; text: string }
   | { kind: "__user"; text: string; pending: boolean; id?: string; at?: number }
@@ -309,7 +309,13 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
   // rather than with the transcript — the record is what the reader is waiting
   // for, and it must not wait behind a status read that goes to the network.
   if (ev.kind === "__totals") {
-    return { ...s, metrics: { ...s.metrics, hit: ev.hit, miss: ev.miss, cost: ev.cost ?? s.metrics.cost } };
+    const q = ev.quote;
+    const currency = q?.selected?.currency || q?.original.currency || s.metrics.currency;
+    const cost = quoteAmount(q) ?? ev.cost ?? s.metrics.cost;
+    const costs = !q?.selected && q?.originalTotals?.length
+      ? Object.fromEntries(q.originalTotals.map(m => [m.currency, Number(m.amount)]))
+      : { [currency]: cost };
+    return { ...s, metrics: { ...s.metrics, hit: ev.hit, miss: ev.miss, cost, currency, costs } };
   }
   switch (ev.kind) {
     case "turn_started":
@@ -371,18 +377,21 @@ function apply(s: SessionState, ev: SessionEvent): SessionState {
       if (!u) return s;
       const src = u.source || "executor";
       const spent = quoteAmount(u.costQuote) ?? u.cost ?? 0;
+      const currency = u.costQuote?.selected?.currency || u.currencyCode || u.costQuote?.original.currency || u.currency || s.metrics.currency;
+      // The host cannot always value a USD charge in the previous model's currency.
+      const costs = { ...s.metrics.costs };
+      const cost = (costs[currency] ?? (currency === s.metrics.currency ? s.metrics.cost : 0)) + spent;
+      costs[currency] = cost;
+      const bySource = { ...s.metrics.sourcesByCurrency?.[currency] };
+      bySource[src] = (bySource[src] ?? 0) + spent;
       return {
         ...s,
         metrics: {
           hit: s.metrics.hit + u.cacheHitTokens,
           miss: s.metrics.miss + u.cacheMissTokens,
           out: s.metrics.out + u.completionTokens,
-          bySource: { ...s.metrics.bySource, [src]: (s.metrics.bySource[src] ?? 0) + spent },
-          cost: s.metrics.cost + spent,
-          // The kernel sends both, and says the code is preferred: only it can
-          // tell CN¥ from ¥ in an English window. The symbol stays as the
-          // fallback for a quote that carries one instead.
-          currency: u.currencyCode || u.costQuote?.original.currency || u.currency || s.metrics.currency,
+          cost, currency, costs, bySource,
+          sourcesByCurrency: { ...s.metrics.sourcesByCurrency, [currency]: bySource },
         },
       };
     }

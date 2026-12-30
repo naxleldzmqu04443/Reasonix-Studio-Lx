@@ -38,7 +38,7 @@ interface Props {
   timestampsEnabled?: boolean;
   scroll: RefObject<HTMLDivElement | null>;
   hidden: boolean;
-  onPinned: (v: boolean) => void;
+  onAtLatest: (v: boolean) => void;
   // Bumped to ask for the bottom back — see the effect that consumes it.
   jump: number;
   // 会话内查找（Ctrl+F）：App 层的打开脉冲，与本 pane 是否响应。词和开关
@@ -182,7 +182,7 @@ function estimateBlockHeight(items: Item[]): number {
   return h;
 }
 
-export function Transcript({ items, running, revision, waiting, scroll, hidden, onPinned, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere, findPulse, findActive, waitHintEnabled, timestampsEnabled }: Props) {
+export function Transcript({ items, running, revision, waiting, scroll, hidden, onAtLatest, jump, onApprove, onAnswer, onSuggest, onForget, onExtInvoke, onExtSubmit, takeovers = {}, checkpoints, onPrepareRewind, onCommitRewind, onUndoRewind, onPrepareFileRevert, onCommitFileRevert, needsProject, onOpenProject, onKeepHere, findPulse, findActive, waitHintEnabled, timestampsEnabled }: Props) {
   // A block the selection touches must not leave the DOM. Unmounting the node a
   // selection is anchored to makes the browser remap that selection onto
   // whatever is still mounted — which reads as "I selected up there and the
@@ -192,6 +192,9 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
   // Stick to the bottom only while the reader is already there; scrolling up
   // must not be yanked back by incoming frames.
   const [pinned, setPinned] = useState(true);
+  const [endVisible, setEndVisible] = useState(true);
+  // Late history or a resizing card can hide the last row without a scroll gesture.
+  useLayoutEffect(() => onAtLatest(pinned && endVisible), [onAtLatest, pinned, endVisible]);
   const end = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   // Read from observer callbacks that must not be torn down and rebuilt every
@@ -245,7 +248,7 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
   // Once stable it hands back to the ordinary gates: later block mounts during
   // idle scrolling must not yank the reader again (see the ResizeObserver).
   const initBottom = useCallback(() => {
-    if (!at.current) return;
+    let frame = 0;
     let last = -1;
     let stable = 0;
     const tick = () => {
@@ -259,10 +262,11 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
         last = h;
       }
       follow();
-      requestAnimationFrame(tick);
+      frame = requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
-  }, [follow]);
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [follow, scroll]);
 
   useEffect(() => {
     const onSelect = () => {
@@ -300,8 +304,7 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
     if (!at.current) return;
     at.current = false;
     setPinned(false);
-    onPinned(false);
-  }, [onPinned]);
+  }, []);
 
   useEffect(() => {
     const root = scroll.current;
@@ -363,7 +366,7 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
       root.removeEventListener("touchmove", mark);
       root.removeEventListener("scroll", onScroll);
     };
-  }, [scroll, onPinned, release]);
+  }, [scroll, release]);
 
   // One observer for every block, not one per block. Hundreds of separate
   // observers did not reliably report a block leaving — blocks stayed mounted
@@ -414,7 +417,9 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
     const root = scroll.current;
     if (!marker || !root || hidden) return;
     const io = new IntersectionObserver(
-      ([e]) => {
+      (entries) => {
+        const e = entries[entries.length - 1];
+        setEndVisible(e.isIntersecting);
         if (!e.isIntersecting) return;
         // The marker crossing back into view is not by itself a reason to
         // resume: blocks mounting and unmounting move it past this edge on
@@ -423,26 +428,21 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
         if (performance.now() - gesture.current > 400 && performance.now() > quiet.current) return;
         at.current = true;
         setPinned(true);
-        onPinned(true);
       },
       { root, rootMargin: "0px 0px 48px 0px" },
     );
     io.observe(marker);
     return () => io.disconnect();
-  }, [scroll, hidden, onPinned]);
+  }, [scroll, hidden]);
 
-  // A hidden container scrolls nothing: scrollIntoView is a no-op there, and
-  // every block unmounts because nothing intersects a display:none root. So
-  // coming back has to do two things. Restore the follow — otherwise the
-  // transcript sits where you left it, thousands of pixels above what arrived
-  // meanwhile. And ignore the scroll events of the next few frames: putting
-  // scrollTop back and remounting the blocks both move it, and reading either
-  // as "the reader scrolled up" is what silently ended the follow.
-  useEffect(() => {
-    if (hidden) return;
+  // History can arrive after the empty view has settled. Only land on the
+  // first nonempty render or a tab return, preserving manual reading positions.
+  const hasContent = items.length > 0;
+  useLayoutEffect(() => {
+    if (hidden || !hasContent || !at.current) return;
     quiet.current = performance.now() + 400;
-    if (at.current) initBottom();
-  }, [hidden, initBottom]);
+    return initBottom();
+  }, [hidden, hasContent, initBottom]);
 
   // Before paint: every transcript change made by a live turn follows, including
   // tool progress/results, compaction and approval cards. Idle layout changes
@@ -518,7 +518,6 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
       gesture.current = 0;
       at.current = false;
       setPinned(false);
-      onPinned(false);
       // Measured against the scroller, not offsetTop: the nearest positioned
       // ancestor is .pane, which does not scroll, so offsetTop answers "where
       // in the window" — writing that back as scrollTop barely moves anything.
@@ -671,19 +670,21 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
       // 等挂载完成 —— 6 帧等到卡顶就停，词还在屏幕外，看起来像定位错了。
       requestAnimationFrame(() => settle(40));
     },
-    [scroll, flow, onPinned],
+    [scroll, flow],
   );
 
   // "Back to latest" cannot just write scrollTop once: where the bottom is
   // changes as blocks mount under it. The same chain that lands an opened
   // session on the newest message carries it the rest of the way.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!jump) return;
+    ++jumpSeq.current;
+    gesture.current = 0;
+    quiet.current = performance.now() + 400;
     at.current = true;
     setPinned(true);
-    onPinned(true);
-    initBottom();
-  }, [jump, initBottom, onPinned]);
+    return initBottom();
+  }, [jump, initBottom]);
 
   // Blocks mounting/unmounting and a changing viewport can move the bottom out
   // from under an event-only follow. Watch both content and scroller geometry:
@@ -941,7 +942,7 @@ export function Transcript({ items, running, revision, waiting, scroll, hidden, 
       hidden={hidden}
     >
       <Rail
-        marks={marks}
+        marks={marks} following={pinned} latestJump={jump}
         total={items.length}
         scroll={scroll}
         flow={flow}

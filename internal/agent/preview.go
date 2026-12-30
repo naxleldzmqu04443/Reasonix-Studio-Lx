@@ -314,6 +314,8 @@ var SyntheticUserPrefixes = []string{
 	"The agent signaled goal completion and all tasks are marked done.",
 	"Goal signaled complete but issues remain:",
 	"No tool calls in recent turns.",
+	"[思考循环提醒]",
+	"[reasoning loop reminder]",
 }
 
 // IsSyntheticUserText reports whether a persisted user-role message is a

@@ -7,7 +7,7 @@ import { pct as percent, tokens } from "../../i18n/format";
 // The order is the order they arrive in a prompt, so the bar reads the way the
 // request is built rather than by size — a class that grows is easier to spot
 // when its neighbours stay put.
-const PARTS: [keyof ContextBreakdown, string, string][] = [
+const PARTS: ["system" | "tools" | "user" | "reply" | "output", string, string][] = [
   ["system", t("系统提示"), t("基础指令、记忆、技能清单")],
   ["tools", t("工具定义"), t("发给模型的工具清单")],
   ["user", t("你说的话"), t("这一会话里你输入的部分")],

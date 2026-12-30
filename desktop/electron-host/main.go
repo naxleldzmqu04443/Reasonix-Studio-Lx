@@ -20,6 +20,7 @@ import (
 	"reasonix/internal/browser"
 	"reasonix/internal/config"
 	"reasonix/internal/control"
+	"reasonix/internal/provider/openrouter"
 	"reasonix/internal/serve"
 
 	_ "reasonix/internal/provider/anthropic"
@@ -37,7 +38,7 @@ var apiPaths = map[string]bool{
 	"/events": true, "/events/replay": true, "/history": true, "/context": true, "/status": true,
 	"/sessions": true, "/checkpoints": true, "/branches": true, "/models": true,
 	"/submit": true, "/cancel": true, "/continue-response": true, "/approve": true, "/answer": true,
-	"/plan": true, "/preset": true, "/model": true, "/effort": true, "/goal": true,
+	"/plan": true, "/preset": true, "/model": true, "/openrouter": true, "/effort": true, "/goal": true,
 	"/resume": true, "/compact": true, "/new": true, "/rewind": true, "/fork": true,
 	"/summarize": true, "/forget": true, "/tool-approval-mode": true, "/auto-approve-tools": true,
 	"/bypass": true, "/provider-setup": true, "/delete-session": true, "/inbox": true,
@@ -87,11 +88,17 @@ func run(assetsDir, workspace, browserDebug, browserControl, browserToken string
 	if err != nil {
 		return err
 	}
+	if configPath := config.UserConfigPath(); configPath != "" {
+		if err := openrouter.LoadPreferences(filepath.Join(filepath.Dir(configPath), "openrouter-routes.json")); err != nil {
+			slog.Warn("OpenRouter routes unavailable", "error", err)
+		}
+	}
 	signalCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopSignals()
 	ctx, cancel := context.WithCancel(signalCtx)
 	defer cancel()
 
+	registerFrameService(browserControl, browserToken)
 	root := boot.ResolveWorkspaceRoot(firstWorkspace(workspace))
 	var browserPool *browser.Pool
 	if strings.TrimSpace(browserDebug) != "" && strings.TrimSpace(browserControl) != "" {

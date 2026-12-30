@@ -1,0 +1,5 @@
+*.db
+*.db-shm
+*.db-wal
+/agent_server
+/agent_server.exe

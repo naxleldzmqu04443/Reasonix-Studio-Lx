@@ -28,6 +28,15 @@ export const EN_TIMER: Record<string, string> = {
   "允许无效 HTTPS 证书": "Allow invalid HTTPS certificates",
   "授权 AI 仅在新建隔离浏览器会话时忽略自签名或无效证书。默认仍校验证书，不影响系统浏览器。":
     "Authorize AI to ignore self-signed or invalid certificates only in a newly isolated browser context. Certificates are still verified by default and the system browser is unaffected.",
+  "启用 view_video 工具": "Enable view_video",
+  "允许 AI 从本地视频按时间抽帧，拼成带时间戳的图片进行分析。仅分析画面，支持当前客户端可解码的视频。": "Let AI inspect timestamped frames from local videos. Visuals only. Supports videos this client can decode.",
+  "启用 merge_images 工具": "Enable merge_images",
+  "允许 AI 将多张本地图片按顺序拼成带编号的网格，便于对比和分析。": "Let AI compare local images in numbered grids, in the order provided.",
+  "启用 show_file 工具": "Enable show_file",
+  "允许 AI 展示单个文件或文件列表，手机可查看详情并下载。需要展示图片内容时，请使用 show_image。": "Let AI share one or more files for viewing details and downloading on mobile. Use show_image to display image content.",
+  "防止思考空转": "Prevent reasoning loops",
+  "启用流式重复检测：当模型反复输出相同内容时中断本轮思考。关闭后保持原有行为。":
+    "Turn on streaming repetition detection so a turn stops thinking when the model keeps repeating itself. When off, the previous behaviour is kept.",
   "打开后，每条你发送的消息会附带发送时间一并交给模型，并在会话中你的名字旁显示。中途切换会导致当前会话的前缀缓存失效。":
     "Attach the send time to every message you send for the model, and show the clock next to your name in the transcript. Switching mid-session invalidates the current session's prefix cache.",
 };

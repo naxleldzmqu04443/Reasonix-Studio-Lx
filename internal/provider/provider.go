@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"unicode"
 
+	"reasonix/internal/billing"
 	"reasonix/internal/nilutil"
 )
 
@@ -227,10 +228,12 @@ type ToolSchema struct {
 
 // Request is a single completion request.
 type Request struct {
-	Messages    []Message
-	Tools       []ToolSchema
-	Temperature *float64 // nil = omit; non-nil = send the value, including 0
-	MaxTokens   int
+	OpenRouterOrder  []string `json:"-"`
+	OpenRouterIgnore []string `json:"-"`
+	Messages         []Message
+	Tools            []ToolSchema
+	Temperature      *float64 // nil = omit; non-nil = send the value, including 0
+	MaxTokens        int
 	// SessionID is host-only request metadata. Adapters may place it in a
 	// configured HTTP header; it must never be serialized into the model body.
 	SessionID string `json:"-"`
@@ -696,6 +699,8 @@ func idDistinct(calls []ToolCall) bool {
 // Estimated marks counts reconstructed locally because the provider's terminal
 // usage record did not arrive; exact provider usage leaves it false.
 type Usage struct {
+	// An explicit zero is a free request, nil means no charge was reported.
+	ReportedCostUSD        *billing.Amount `json:"reported_cost_usd,omitempty"`
 	PromptTokens           int
 	CompletionTokens       int
 	TotalTokens            int

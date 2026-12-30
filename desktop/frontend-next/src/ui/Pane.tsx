@@ -1,11 +1,13 @@
+import { useTrail } from "./num";
+import { useCompanion } from "./companion";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { money } from "../i18n/format";
+import { sessionMoney } from "../i18n/format";
 import { reason } from "../i18n/kernel";
 import { t } from "../i18n";
 import { createPortal } from "react-dom";
 import type { AgentPort, ApprovalVerdict, Checkpoint, ContextBreakdown, JobEntry, McpEntry, PendingSteer, RewindScope, SessionStatus, WorkspaceChanges } from "../port/port";
 import type { RuntimeView } from "../port/hub";
-import { fromHistory, initialState, localId, quoteAmount, reduce } from "../state/session";
+import { fromHistory, initialState, localId, reduce } from "../state/session";
 import { pairCheckpoints } from "../state/checkpoints";
 import { initialTraj, reduceTraj } from "../state/trajectory";
 import { Transcript } from "./Transcript";
@@ -18,7 +20,7 @@ import { Metrics } from "./Metrics";
 import { arrowTabs } from "./tablist";
 import { useMarker } from "./marker";
 import { tokensPerSecond } from "../port/tokens";
-import { ImagePreviewProvider } from "./ImagePreview";
+import { ImagePreviewProvider, type MobileImageRegistry } from "./ImagePreview";
 import { clampComposerHeight, composerMaxHeight } from "./composer_size";
 import { PendingSteers } from "./PendingSteers";
 
@@ -33,6 +35,8 @@ export interface PaneReport {
   // this: a reopened history sits at halt too, and closing that costs nothing.
   live: boolean;
   cost: string;
+  // The turn is parked on an unanswered Ask or approval card rather than moving.
+  ask: boolean;
 }
 
 // A shared constant, not `?? []`: a fresh empty array every render reads as a
@@ -87,11 +91,12 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   const [traj, trajDispatch] = useReducer(reduceTraj, initialTraj);
   const [status, setStatus] = useState<SessionStatus | null>(null);
   const [tab, setTab] = useState<"flow" | "traj">("flow");
-  const [pinned, setPinned] = useState(true);
+  const [atLatest, setAtLatest] = useState(true);
   const [jump, setJump] = useState(0);
   const [mcp, setMcp] = useState<McpEntry[]>([]);
   const [elapsed, setElapsed] = useState(0);
   const [tps, setTps] = useState(0);
+  const rateTrail = useTrail(tps, s.running);
   const [tree, setTree] = useState<WorkspaceChanges | null>(null);
   const [ctx, setCtx] = useState<ContextBreakdown | null>(null);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
@@ -185,6 +190,31 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     addEventListener("pointercancel", stop);
   }, [composerHeight]);
 
+  const contextRead = useRef(0);
+  const liveRoute = useRef({ name: "" });
+  const refreshContext = useCallback(() => {
+    const read = ++contextRead.current;
+    const before = liveRoute.current;
+    port.context().then(snapshot => {
+      if (read !== contextRead.current) return;
+      setCtx(before === liveRoute.current ? snapshot : {...snapshot, upstream: liveRoute.current.name});
+    }).catch(() => { if (read === contextRead.current) setCtx(null); });
+  }, [port]);
+
+  useEffect(() => {
+    if (!ctx?.pendingPreset || !port.routerWarm) return;
+    let active = true;
+    void port.routerWarm().then(() => { if (active) refreshContext(); }).catch(() => {});
+    return () => { active = false; };
+  }, [ctx?.pendingPreset, port, refreshContext]);
+
+  useEffect(() => {
+    if (!ctx?.openRouter || ctx.upstream) return;
+    const syncRoute = () => refreshContext();
+    window.addEventListener("rx-router", syncRoute);
+    return () => window.removeEventListener("rx-router", syncRoute);
+  }, [ctx?.openRouter, ctx?.upstream, refreshContext]);
+
   const reloadMcp = useCallback(() => {
     void port.mcp().then((c) => setMcp(c.servers)).catch(() => setMcp([]));
   }, [port]);
@@ -193,6 +223,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // stream could not close: the transcript is the record, so rebuilding from it
   // is how a hole gets filled rather than rendered as a quiet turn.
   const rebuild = useCallback(() => {
+    refreshContext();
     port
       .history()
       .then((msgs) => {
@@ -200,11 +231,21 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         dispatch({ kind: "__restore", items: restored.items, plan: restored.plan } as never);
       })
       .catch(() => {});
-  }, [port]);
+  }, [port, refreshContext]);
 
   useEffect(
     () =>
       port.subscribe((ev) => {
+        if (ev.kind === "upstream") {
+          const name = ev.text || "";
+          liveRoute.current = { name };
+          setCtx(prev => prev && {...prev, upstream: name});
+          if (name && ev.detail) {
+            void port.notifyCompletion(t("供应商切换") + " · " + ev.detail + " → " + name);
+            void window.companion?.invoke("routeChange", {runtime: rt.id, from: ev.detail, to: name});
+          }
+          return;
+        }
         dispatch(ev);
         trajDispatch(ev);
         if (ev.kind === "steer" && ev.itemId) {
@@ -218,7 +259,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         // fallback for changes that arrive without an event.
         if (ev.kind === "mcp_surface_ready" || ev.kind === "extension_status") reloadMcp();
       }, rebuild),
-    [port, reloadMcp, rebuild, refreshSteers, refreshCheckpoints],
+    [port, rt.id, reloadMcp, rebuild, refreshSteers, refreshCheckpoints],
   );
 
   useEffect(() => {
@@ -237,7 +278,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     port.status().then((st) => {
       if (!alive) return;
       setStatus(st);
-      dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, cost: quoteAmount(st.sessionCostQuote) } as never);
+      dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, quote: st.sessionCostQuote } as never);
       dispatch({ kind: "__continue", value: Boolean(st.canContinue) } as never);
     });
     return () => {
@@ -257,9 +298,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     port.status().then(applyStatus).catch(() => {});
   }, [port, applyStatus]);
 
-  const refreshContext = useCallback(() => {
-    port.context().then(setCtx).catch(() => setCtx(null));
-  }, [port]);
+
 
   // Model switches rebuild the runtime without changing the session path. Both
   // status and context belong to that generation, so every switch path must
@@ -279,13 +318,16 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     // Anything else is an ordinary failure and prints as itself.
     dispatch({ kind: "__error", text: reason(e) } as never);
   }, []);
-  const withdrawSteer = useCallback(async (id: string) => {
-    if (!port.withdrawInboxSteer) return;
+  const takeSteer = useCallback(async (id: string) => {
+    if (!port.withdrawInboxSteer) throw Error("此版本不支持修改插话");
     const text = await port.withdrawInboxSteer(id);
     finishedSteers.current.add(id);
     setPendingSteers((items) => items.filter((item) => item.id !== id));
-    setComposerRefill({ id, text });
+    return text;
   }, [port]);
+  const withdrawSteer = useCallback(async (id:string) => {
+    setComposerRefill({id,text:await takeSteer(id)});
+  }, [takeSteer]);
 
   // Everything on screen belongs to one session; when the kernel moves this
   // pane to another one — a switch, a new session, a rewind — all of it has to
@@ -303,7 +345,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     });
     port.status().then((st) => {
       applyStatus(st);
-      dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, cost: quoteAmount(st.sessionCostQuote) } as never);
+      dispatch({ kind: "__totals", hit: st.cacheHit, miss: st.cacheMiss, quote: st.sessionCostQuote } as never);
     });
     // 上下文进度和压缩次数来自 /context：只重读 /status 会让右栏停在旧值上。
     refreshContext();
@@ -393,8 +435,8 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
 	);
   const roundTrips = s.metrics.hit + s.metrics.miss;
   useEffect(() => {
-    port.context().then(setCtx).catch(() => setCtx(null));
-  }, [port, roundTrips, folds, status?.sessionPath, s.running]);
+    refreshContext();
+  }, [refreshContext, roundTrips, folds, status?.sessionPath, s.running]);
 
   // The sidebar has to hear about this pane's session twice: when the first
   // turn mints the file (before that there is no row to show) and when the turn
@@ -493,12 +535,26 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
 
   // Transcript rows are memoised on their item; a callback rebuilt every render
   // would defeat that on the two cards that take one.
+  // A desktop click and a phone tap can arrive before React commits the
+  // first verdict. Reserve the prompt synchronously on both paths.
+  const deciding = useRef(new Set<string>());
+  const decide = useCallback(async (itemId: string, send: () => Promise<unknown>, result: {verdict?: ApprovalVerdict; answers?: string[][]}) => {
+    if (deciding.current.has(itemId)) throw Error("该请求正在处理");
+    deciding.current.add(itemId);
+    try {
+      await send();
+      dispatch({kind: "__decided", id: itemId, ...result} as never);
+    } finally {
+      deciding.current.delete(itemId);
+    }
+  }, []);
+  const approveOnce = useCallback(async (itemId: string, id: string, verdict: ApprovalVerdict) => {
+    await decide(itemId, () => port.approve(id, verdict), {verdict});
+    void refreshStatus();
+  }, [decide, port, refreshStatus]);
   const onApprove = useCallback(
-    (itemId: string, id: string, v: ApprovalVerdict) => {
-      dispatch({ kind: "__decided", id: itemId, verdict: v } as never);
-      port.approve(id, v).then(refreshStatus).catch(fail);
-    },
-    [port, refreshStatus, fail],
+    (itemId: string, id: string, v: ApprovalVerdict) => { void approveOnce(itemId, id, v).catch(fail); },
+    [approveOnce, fail],
   );
 
   // Taking it back is only cheap while the conversation that caused it is still
@@ -531,13 +587,22 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
     [port, fail],
   );
 
-  const onAnswer = useCallback(
-    (itemId: string, id: string, answers: { questionId: string; selected: string[] }[]) => {
-      dispatch({ kind: "__decided", id: itemId, answers: answers.map((a) => a.selected) } as never);
-      void port.answer(id, answers).catch(fail);
-    },
-    [port, fail],
+  const answerOnce = useCallback(
+    (itemId: string, id: string, answers: { questionId: string; selected: string[] }[]) =>
+      decide(itemId, () => port.answer(id, answers), {answers: answers.map(a => a.selected)}),
+    [decide, port],
   );
+  const onAnswer = useCallback(
+    (...args: Parameters<typeof answerOnce>) => { void answerOnce(...args).catch(fail); },
+    [answerOnce, fail],
+  );
+
+  const mobileRegistry:MobileImageRegistry=useRef(null);
+  useCompanion({
+    mobileRegistry, takeSteer, refreshSteers, waitHintEnabled,
+    active, port, refreshRuntimeState, runtime: rt.id, title, session: s, pendingSteers, submit, imageInputEnabled,
+    approve: approveOnce, answer: answerOnce, ctx, tps, status, rateTrail,
+  });
 
   // Where the bottom is moves as blocks mount under it, so this only asks the
   // transcript to follow again and lets it scroll itself into place.
@@ -547,16 +612,16 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // and has to go out, and the action slot goes back to send so you can talk.
   const blocked = s.doing === "等你批准" || s.doing === "等你决定";
   const run = blocked ? "halt" : s.running ? "running" : s.items.length ? (s.doing === "已完成" ? "done" : "halt") : "idle";
-  const cost = money(s.metrics.cost, s.metrics.currency);
+  const cost = sessionMoney(s.metrics);
 
   // The chrome reads the focused pane. Reporting from an effect keeps it out of
   // render, where it would set state on the parent mid-paint.
   useEffect(() => {
-    onReport(rt.id, { status, title, steer: counts.steer + pendingSteers.length, run, live: s.running || blocked || timerActive, cost });
+    onReport(rt.id, { status, title, steer: counts.steer + pendingSteers.length, run, live: s.running || blocked || timerActive, cost, ask: s.doing === "等你决定" });
   }, [rt.id, onReport, status, title, counts.steer, pendingSteers.length, run, s.running, blocked, timerActive, cost]);
 
   return (
-    <ImagePreviewProvider port={port} active={visible} imageInputEnabled={imageInputEnabled} imageIndexFloor={imageIndexFloor}>
+    <ImagePreviewProvider mobileRegistry={mobileRegistry} port={port} active={visible} imageInputEnabled={imageInputEnabled} imageIndexFloor={imageIndexFloor}>
     <section
       className="pane"
       data-run={run}
@@ -586,7 +651,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
         waiting={s.waiting}
         scroll={flow}
         hidden={tab !== "flow"}
-        onPinned={setPinned}
+        onAtLatest={setAtLatest}
         jump={jump}
         onSuggest={submit}
         onApprove={onApprove}
@@ -617,7 +682,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
       </div>
 
       <div className="pane-composer">
-      <button className="jump" hidden={pinned || tab !== "flow"} onClick={toLatest}>
+      <button className="jump" hidden={atLatest || tab !== "flow"} onClick={toLatest}>
         {t("↓ 回到最新")}
       </button>
       <PendingSteers items={pendingSteers} port={port} refresh={refreshSteers} onError={fail} onWithdraw={withdrawSteer} />
@@ -702,6 +767,7 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
             jobs={status?.jobs ?? NO_JOBS}
             mcp={mcp}
             rate={tps}
+            rateTrail={rateTrail}
             done={!s.running}
             tree={tree}
             ctx={ctx}

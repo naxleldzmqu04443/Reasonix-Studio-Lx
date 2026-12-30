@@ -37,6 +37,7 @@ import (
 
 	"reasonix/internal/netclient"
 	"reasonix/internal/provider"
+	"reasonix/internal/provider/openrouter"
 )
 
 // defaultStreamIdleTimeout caps how long a started SSE stream may go without any
@@ -208,12 +209,12 @@ func New(cfg provider.Config) (provider.Provider, error) {
 			}
 			break
 		}
-		// Non-DeepSeek backends use OpenAI's reasoning_effort scale (low/medium/
-		// high) by default. Without an explicit provider vocabulary, max remains
-		// clamped to the OpenAI ceiling because MiMo and similar backends reject it.
+		// OpenRouter accepts max. Other compatible backends may reject it.
 		switch effort {
 		case "max":
-			effort = "high"
+			if !openrouter.Official(cfg.BaseURL) || !openrouter.Official(chatURL) {
+				effort = "high"
+			}
 		case "low", "medium", "high":
 		default:
 			return nil, fmt.Errorf("openai: provider %q: effort must be low, medium, or high", name)
@@ -274,6 +275,13 @@ func newHTTPClient(cfg provider.Config) (*http.Client, error) {
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 120 * time.Second, // models can think for a while before the first token
 	})
+}
+
+func (c *client) OpenRouterSource() *openrouter.Source {
+	if !openrouter.Official(c.baseURL) || !openrouter.Official(c.chatURL) {
+		return nil
+	}
+	return &openrouter.Source{Name: c.name, Model: c.model, Client: c.http, Key: c.apiKey}
 }
 
 type client struct {
@@ -465,6 +473,13 @@ var bufPool = sync.Pool{
 }
 
 func (c *client) Stream(ctx context.Context, req provider.Request) (<-chan provider.Chunk, error) {
+	if src := c.OpenRouterSource(); src != nil {
+		order, ignore, err := openrouter.New(*src).Route(ctx, req.OpenRouterOrder)
+		if err != nil {
+			return nil, err
+		}
+		req.OpenRouterOrder, req.OpenRouterIgnore = order, ignore
+	}
 	stream, err := c.openStream(ctx, c.chatURL, c.buildRequest(req), req.Tools, req.SessionID)
 	if err != nil {
 		return nil, err
@@ -616,6 +631,12 @@ func mergeUsage(total, next *provider.Usage, countRequests bool) *provider.Usage
 	}
 	totalRequests := usageRequestCount(total)
 	nextRequests := usageRequestCount(next)
+	if countRequests {
+		total.AddReportedCost(next)
+	} else if next.ReportedCostUSD != nil {
+		// Usage snapshots for one request report the same charge.
+		total.ReportedCostUSD = next.ReportedCostUSD
+	}
 	total.PromptTokens += next.PromptTokens
 	total.CompletionTokens += next.CompletionTokens
 	total.TotalTokens += next.TotalTokens
@@ -872,6 +893,16 @@ func (c *client) buildRequest(req provider.Request) chatRequest {
 		// is left untouched for backends that also honour it.
 		out.Thinking = &thinkingMode{Type: c.thinkingType}
 	}
+	if c.OpenRouterSource() != nil {
+		out.Model = openrouter.WireModel(c.model)
+	}
+	if len(req.OpenRouterOrder) > 0 && c.OpenRouterSource() != nil {
+		extra := make(map[string]any, len(out.ExtraBody)+1)
+		maps.Copy(extra, out.ExtraBody)
+		delete(extra, "service_tier")
+		extra["provider"] = openrouter.Policy(extra["provider"], req.OpenRouterOrder, req.OpenRouterIgnore)
+		out.ExtraBody = extra
+	}
 	return out
 }
 
@@ -938,7 +969,8 @@ func (c *client) readStream(ctx context.Context, resp *http.Response, out chan<-
 	argBucket := map[int]int{}
 	var order []int
 	var lastFinishReason string
-	var sawDone bool
+	var sawDone, routed bool
+	router := c.OpenRouterSource()
 	var think thinkSplitter
 
 	scanner := bufio.NewScanner(resp.Body)
@@ -968,6 +1000,22 @@ func (c *client) readStream(ctx context.Context, resp *http.Response, out chan<-
 		}
 		if sr.Error != nil {
 			return emitted, &provider.StreamPayloadError{Provider: c.name, Message: sr.Error.Message}
+		}
+		if router != nil {
+			if model := provider.UpstreamName(sr.Model); model != "" {
+				openrouter.New(*router).Observe(model)
+				router = nil
+			}
+		}
+		// A gateway may repeat its route on every frame or first report it
+		// after a delta. Ignore incompatible extensions without losing text.
+		if !routed {
+			if name := provider.UpstreamName(sr.Provider); name != "" {
+				routed = true
+				if !sendChunk(ctx, out, provider.Chunk{Type: provider.ChunkUpstream, Text: name}) {
+					return emitted, ctx.Err()
+				}
+			}
 		}
 		if len(sr.Choices) > 0 && sr.Choices[0].FinishReason != nil && *sr.Choices[0].FinishReason != "" {
 			lastFinishReason = *sr.Choices[0].FinishReason
@@ -1160,6 +1208,7 @@ func normaliseUsage(u *wireUsage) *provider.Usage {
 		reasoning = u.CompletionTokensDetails.ReasoningTokens
 	}
 	return &provider.Usage{
+		ReportedCostUSD:  provider.ReportedCost(u.Cost),
 		PromptTokens:     prompt,
 		CompletionTokens: completion,
 		TotalTokens:      total,
@@ -1312,7 +1361,9 @@ type chatToolCallExtraContent struct {
 }
 
 type streamResponse struct {
-	Choices []struct {
+	Model    json.RawMessage `json:"model"`
+	Provider json.RawMessage `json:"provider"`
+	Choices  []struct {
 		Delta struct {
 			Content          string         `json:"content"`
 			ReasoningContent string         `json:"reasoning_content"`
@@ -1330,15 +1381,16 @@ type streamResponse struct {
 // wireUsage covers DeepSeek's top-level cache fields, OpenAI/MiMo's nested
 // details, and Anthropic-style fallbacks returned by compatible gateways.
 type wireUsage struct {
-	PromptTokens             int `json:"prompt_tokens"`
-	CompletionTokens         int `json:"completion_tokens"`
-	TotalTokens              int `json:"total_tokens"`
-	InputTokens              int `json:"input_tokens"`
-	OutputTokens             int `json:"output_tokens"`
-	PromptCacheHitTokens     int `json:"prompt_cache_hit_tokens"`
-	PromptCacheMissTokens    int `json:"prompt_cache_miss_tokens"`
-	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
-	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	Cost                     json.RawMessage `json:"cost"`
+	PromptTokens             int             `json:"prompt_tokens"`
+	CompletionTokens         int             `json:"completion_tokens"`
+	TotalTokens              int             `json:"total_tokens"`
+	InputTokens              int             `json:"input_tokens"`
+	OutputTokens             int             `json:"output_tokens"`
+	PromptCacheHitTokens     int             `json:"prompt_cache_hit_tokens"`
+	PromptCacheMissTokens    int             `json:"prompt_cache_miss_tokens"`
+	CacheCreationInputTokens int             `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int             `json:"cache_read_input_tokens"`
 	PromptTokensDetails      *struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`

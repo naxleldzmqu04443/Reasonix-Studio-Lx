@@ -536,6 +536,9 @@ func (a *Agent) summarizeWithPolicy(parent context.Context, region []provider.Me
 	summaryProvider := a.svc.compaction
 	if summaryProvider == nil {
 		summaryProvider = a.svc.prov
+		if route := a.sess.router.Load(); route != nil {
+			req.OpenRouterOrder = route.Override()
+		}
 	}
 	if summaryProvider == nil {
 		return "", usage, fmt.Errorf("summary unavailable")

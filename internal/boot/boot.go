@@ -607,11 +607,21 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 	// Keeping it for a text-only model advertises an action whose visual result
 	// that model cannot consume. The global preference is necessary but the
 	// selected model's declared capability is authoritative.
-	if !cfg.DesktopImageInputEnabled() || !config.EffectiveVision(entry) {
+	visionEnabled := cfg.DesktopImageInputEnabled() && config.EffectiveVision(entry)
+	if !visionEnabled {
 		reg.RemovePrefix("view_image")
+	}
+	if !visionEnabled || !cfg.DesktopViewVideoEnabled() || !builtin.VideoReaderAvailable() {
+		reg.RemovePrefix("view_video")
+	}
+	if !visionEnabled || !cfg.DesktopMergeImagesEnabled() {
+		reg.RemovePrefix("merge_images")
 	}
 	if !cfg.DesktopShowImageEnabled() {
 		reg.RemovePrefix("show_image")
+	}
+	if !cfg.DesktopShowFileEnabled() {
+		reg.RemovePrefix("show_file")
 	}
 	applyBuiltinTimerSetting(reg, cfg.DesktopBuiltinTimerEnabled())
 	browserSession := bindBuiltinBrowser(reg, cfg, root, opts.BrowserPool, opts.BrowserScope, opts.BrowserSession)
@@ -1074,6 +1084,7 @@ func build(ctx context.Context, opts Options) (*BuildResult, error) {
 		MissingReasoningWarnStateDir: config.MissingReasoningWarnStateDir(),
 		WaitTimeoutHintEnabled:       cfg.DesktopWaitTimeoutHintEnabled(),
 		SendTimestampsEnabled:        cfg.DesktopSendTimestampsEnabled(),
+		ReasoningLoopGuard:           cfg.DesktopReasoningLoopGuardEnabled(),
 	}, sink)
 
 	var runner agent.Runner = executor

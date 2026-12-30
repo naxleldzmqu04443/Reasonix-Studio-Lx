@@ -2,7 +2,22 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
-const invoke = (name, ...args) => ipcRenderer.invoke(`reasonix:${name}`, ...args);
+// 渲染进程这边没有自己的日志文件，把慢调用和失败转发给主进程统一落盘。
+const log = (level, text) => {
+  try { ipcRenderer.send("reasonix:log", level, String(text)); } catch {}
+};
+const invoke = async (name, ...args) => {
+  const started = Date.now();
+  try {
+    const result = await ipcRenderer.invoke(`reasonix:${name}`, ...args);
+    const ms = Date.now() - started;
+    if (ms > 300) log("IPC", `${name} ok ${ms}ms`);
+    return result;
+  } catch (error) {
+    log("IPC", `${name} failed ${Date.now() - started}ms: ${error?.message || error}`);
+    throw error;
+  }
+};
 const browser = {
   list: () => invoke("browser-list"),
   activate: (target) => invoke("browser-activate", target),
@@ -32,6 +47,8 @@ const preferences = {
 const app = {
   PickWorkspace: () => invoke("pick-workspace"),
   OpenExternal: (url) => invoke("open-external", url),
+  OpenPath: (path) => invoke("open-path", path),
+  ShowFileMenu: (path) => invoke("file-menu", path),
   Versions: () => desktopJSON("/desktop/version"),
   PinVersion: async (version) => {
     const response = await fetch("/desktop/version-pin", {
@@ -98,6 +115,43 @@ const runtime = {
   },
 };
 
-contextBridge.exposeInMainWorld("reasonixElectron", { browser, preferences, platform: process.platform });
+function subscribePane(id, feed) {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = event => feed(event.data);
+  ipcRenderer.postMessage("reasonix:pane-events", id, [port2]);
+  return () => {
+    port1.onmessage = null;
+    port1.close();
+  };
+}
+contextBridge.exposeInMainWorld("reasonixElectron", { browser, preferences, subscribePane, platform: process.platform });
 contextBridge.exposeInMainWorld("go", { main: { App: app } });
 contextBridge.exposeInMainWorld("runtime", runtime);
+
+let bindings = {};
+ipcRenderer.on("mobile:bindings", (_, value) => { bindings = value; });
+let mobileEpoch = null;
+ipcRenderer.on("mobile:sync", (_, epoch) => { mobileEpoch = epoch; });
+contextBridge.exposeInMainWorld("companion", {
+  invoke: async (name, value) => {
+    if (!["roster","routeChange","check","credentials","accessToken","renew","start","stop","status","reply","source","publish","input","release"].includes(name)) throw Error("Invalid method");
+    const started = Date.now();
+    try {
+      const result = await ipcRenderer.invoke("mobile:" + name, value);
+      const ms = Date.now() - started;
+      if (ms > 300) log("MOBILE", `${name} ok ${ms}ms`);
+      return result;
+    } catch (error) {
+      log("MOBILE", `${name} failed ${Date.now() - started}ms: ${error?.message || error}`);
+      throw error;
+    }
+  },
+  listen: (name, fn) => {
+    if (!["status","sync","command","leave","bindings","read"].includes(name)) throw Error("Invalid event");
+    const listener = (_, data) => fn(data);
+    ipcRenderer.on("mobile:" + name, listener);
+    if (name === "sync") fn(mobileEpoch);
+    if (name === "bindings") fn(bindings);
+    return () => ipcRenderer.removeListener("mobile:" + name, listener);
+  }
+});

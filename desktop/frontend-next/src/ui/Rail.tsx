@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { railPage } from "./rail_page";
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { t } from "../i18n";
 import { nearestHit, hitLineHeight, highlightSegments } from "./search_geometry";
 import { findDebug } from "./find_debug";
@@ -24,6 +25,8 @@ export interface RailMark {
 
 interface Props {
   marks: RailMark[];
+  following: boolean;
+  latestJump: number;
   // How many entries the transcript holds, which is what a mark's position is a
   // fraction of.
   total: number;
@@ -47,16 +50,6 @@ interface Props {
   onHitJump: (mark: RailMark) => void;
 }
 
-// Where a mark sits on the rail. Even spacing with a step cap, hanging from
-// the top edge: centered, the bundle floats mid-track over conversation text,
-// so it starts from a fixed top margin instead. The cap keeps neighbours
-// legible — the rail reads as "which of my questions is this", not as a
-// stretched ruler.
-const RAIL_STEP_MAX = 16;
-const RAIL_TOP = 12;
-// 底部也留白：刻度束最多伸到距编辑框 RAIL_BOTTOM + 两个间距处，不再贴底。
-const RAIL_BOTTOM = 16;
-
 // Pointer events report visual viewport pixels, while rail marks are positioned
 // in the element's unscaled CSS pixels. CSS zoom (the interface size setting)
 // makes those two rulers diverge, so always project the pointer back into the
@@ -69,21 +62,37 @@ function railLocalY(clientY: number, rail: HTMLElement): number {
   return (clientY - rect.top) * (localHeight / rect.height);
 }
 
-// 间距只有这一把尺子：evenTops 排布、aim 的迟滞、山峰推挤、压线判定都
-// 从这里取值 —— 各写一份就会各按各的量，显示和点击又开始不一致。
-function stepOf(count: number, rail: number): number {
-  if (count === 0 || rail <= 0) return RAIL_STEP_MAX;
-  return Math.min((rail - RAIL_TOP - RAIL_BOTTOM) / (count + 1), RAIL_STEP_MAX);
-}
-function evenTops(count: number, rail: number): number[] {
-  if (count === 0 || rail <= 0) return [];
-  const step = stepOf(count, rail);
-  return Array.from({ length: count }, (_, i) => RAIL_TOP + i * step);
+function Pager({ layout, left, change }: {
+  layout: ReturnType<typeof railPage>;
+  left?: boolean;
+  change: (start: number) => void;
+}) {
+  const { count, page, start, capacity } = layout;
+  if (count < 2) return null;
+  const side = left ? "left" : "right";
+  return <>{[-1, 1].map(dir => {
+    const up = dir < 0;
+    const label = up ? t("上一页") : t("下一页");
+    return <button key={dir} type="button" className={`rail-page ${side} ${up ? "prev" : "next"}`}
+      disabled={up ? page === 0 : page + 1 === count}
+      aria-label={label} title={label + " · " + (page + 1) + "/" + count}
+      onMouseDown={e => e.preventDefault()}
+      onClick={() => change(start + dir * capacity)}>
+      <svg viewBox="0 0 16 10" aria-hidden="true"><path d="M3 7.5 8 2.5l5 5" /></svg>
+      <span>{page + 1}/{count}</span>
+    </button>;
+  })}</>;
 }
 
-export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOpen, query, hits, onQuery, onFindClose, onHitJump }: Props) {
+export function Rail({ marks, following, latestJump, total, scroll, flow, onJump, onGrab, bound, findOpen, query, hits, onQuery, onFindClose, onHitJump }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const [tops, setTops] = useState<number[]>([]);
+  const [height, setHeight] = useState(0);
+  const [turnAnchor, setTurnAnchor] = useState<number | null>(null);
+  const [hitAnchor, setHitAnchor] = useState(0);
+  const turns = useMemo(() => railPage(marks.length, height, turnAnchor), [marks.length, height, turnAnchor]);
+  const results = useMemo(() => railPage(hits.length, height, hitAnchor), [hits.length, height, hitAnchor]);
+  const { tops } = turns;
+  const hitTops = results.tops;
   const [view, setView] = useState({ top: 0, height: 0 });
   const [at, setAt] = useState(-1);
   // 指针此刻在轨道上的 y：hover 山峰以它为中心；离开轨道即收回。
@@ -99,7 +108,6 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
   // 从旧位置接着走。
   const [hit, setHit] = useState(-1);
   const [hoverHit, setHoverHit] = useState(-1);
-  const [hitTops, setHitTops] = useState<number[]>([]);
   // 预览泡只在鼠标 hover 命中线时弹出（peekOn）；键盘的下一处/上一处只把
   // mark 点亮、滚动正文，不弹泡 —— 弹泡是 hover 的语言，键盘是光标的语言。
   // 淡出也只关泡：mark 的高亮留着，直到 hover 换人或下一次导航换人。
@@ -155,6 +163,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
       k: m.k ?? 0,
       text: m.text,
     });
+    setHitAnchor(next);
     setHit(next);
     setPeekOn(false);
     onHitJump(m);
@@ -193,6 +202,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
   // 泡闪一下。
   useEffect(() => {
     findDebug("find.query_state", { open: findOpen, query, total: hits.length, previousHit: hit });
+    setHitAnchor(0);
     setHit(-1);
     setHoverHit(-1);
     setPeekOn(false);
@@ -228,6 +238,16 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
   // Which mark the keys last walked to. Kept apart from `at`, which the pointer
   // owns: hovering somewhere else must not move where the keys resume from.
   const here = useRef(-1);
+  const lastTurn = marks.at(-1)?.id;
+  // Keep manual paging during streaming. Reattach on a new turn or on resuming follow.
+  useLayoutEffect(() => {
+    if (following) {
+      here.current = -1;
+      setTurnAnchor(null);
+    } else {
+      setTurnAnchor(prev => prev ?? Math.max(0, marks.length - 1));
+    }
+  }, [following, latestJump, lastTurn, marks.length]);
   // 点击跳转后钉住被点的那条线：aim 不再改 at，鼠标怎么动黄条都不跳，
   // 直到指针离开轨道（或点另一条线换目标）。见 aim / jump。
   const pinned = useRef(false);
@@ -248,8 +268,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
     const rail = root.clientHeight;
     box.style.setProperty("--rail-h", rail + "px");
     geom.current = { content: root.scrollHeight || 1, rail };
-    setTops(evenTops(marks.length, rail));
-    setHitTops(evenTops(hits.length, rail));
+    setHeight(rail);
     setView({
       top: (root.scrollTop / (root.scrollHeight || 1)) * rail,
       height: Math.max(16, (root.clientHeight / (root.scrollHeight || 1)) * rail),
@@ -300,11 +319,13 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
         // Nothing walked yet: start from whichever mark the viewport is nearest,
         // which is the one fraction of the transcript it is showing.
         const seen = Math.min(1, root.scrollTop / Math.max(1, root.scrollHeight - root.clientHeight));
-        const near = tops.reduce((best, y, i) => (Math.abs(y / Math.max(1, geom.current.rail) - seen) < Math.abs(tops[best] / Math.max(1, geom.current.rail) - seen) ? i : best), 0);
-        pick = up ? near : Math.min(near + 1, tops.length - 1);
+        const near = marks.reduce((best, m, i) =>
+          Math.abs(m.at - seen * total) < Math.abs(marks[best].at - seen * total) ? i : best, 0);
+        pick = up ? near : Math.min(near + 1, marks.length - 1);
       }
       if (pick < 0 || pick >= marks.length) return;
       here.current = pick;
+      setTurnAnchor(pick);
       e.preventDefault();
       onJump(marks[pick]);
       setAt(pick);
@@ -312,7 +333,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [bound, tops, marks, scroll, onJump]);
+  }, [bound, tops, marks, total, scroll, onJump]);
 
   // The pointer's y decides which mark it means. Hitting a three-pixel line is
   // not a thing anyone should have to do, and a mark that moved under the
@@ -332,14 +353,14 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
       const d = Math.abs(top - y);
       if (d < dist) {
         dist = d;
-        best = i;
+        best = turns.start + i;
       }
     });
     // 换线迟滞：间距缩小后命中框比间距还宽，最近线在指针过半间距时就换人，
     // 黄条来回跳 —— 已点亮的线要等指针离开它超过 3/4 个间距才让位。
-    if (at >= 0 && best !== at) {
-      const keep = Math.abs((tops[at] ?? 0) - y);
-      const step = stepOf(marks.length, geom.current.rail);
+    if (at >= turns.start && at < turns.end && best !== at) {
+      const keep = Math.abs((tops[at - turns.start] ?? 0) - y);
+      const step = turns.gap;
       if (keep <= step * 0.75) best = at;
     }
     setAt(dist <= 60 ? best : -1);
@@ -349,6 +370,8 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
   // 点击跳转：钉住被点的那条线，高亮从此不随指针漂移；
   // 鼠标离开轨道才解除（见 onMouseLeave）。
   const jump = (mark: RailMark, i: number) => {
+    here.current = i;
+    setTurnAnchor(i);
     pinned.current = true;
     setAt(i);
     clickAnchor.current = -1;
@@ -392,9 +415,9 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
   };
 
   if (marks.length === 0 && hits.length === 0 && !findOpen) return null;
-  const shown = at >= 0 ? marks[at] : null;
+  const shown = at >= turns.start && at < turns.end ? marks[at] : null;
   // 泡只认 hover（peekOn）；键盘导航点亮 mark 但不弹泡。
-  const hitShown = peekOn && hoverHit >= 0 ? hits[hoverHit] : null;
+  const hitShown = peekOn && hoverHit >= results.start && hoverHit < results.end ? hits[hoverHit] : null;
 
   return (
     <div className="railhost" ref={host} aria-hidden={undefined}>
@@ -403,25 +426,31 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
         aria-label={t("你说过的话")}
         onMouseMove={(e) => aim(railLocalY(e.clientY, e.currentTarget))}
         onMouseLeave={() => { pinned.current = false; setAt(-1); setPointer(null); }}
-        onPointerDown={() => { clickAnchor.current = at; }}
+        onPointerDown={e => {
+          const y = railLocalY(e.clientY, e.currentTarget);
+          const local = nearestHit(tops, y);
+          clickAnchor.current = local >= 0 && Math.abs(tops[local] - y) <= 60
+            ? turns.start + local : -1;
+        }}
         onClick={(e) => {
           // 点击（线条/空白/键盘 Enter）一律跳"按下那一瞬显示的那条"：所见
           // 即所跳，右侧黄条与预览原地不动，只有左侧内容区滚动定位。鼠标
           // 点击（detail>=1）用 pointerdown 记下的锚点，早于焦点链；键盘
           // Enter（detail=0，无 pointerdown）回落到此刻的 at。
-          const target = e.detail >= 1 && clickAnchor.current >= 0 ? clickAnchor.current : at;
-          if (target >= 0) jump(marks[target], target);
+          const target = e.detail >= 1 ? clickAnchor.current : at;
+          if (target >= turns.start && target < turns.end) jump(marks[target], target);
         }}
       >
         <i className="srail-view" style={{ top: view.top, height: view.height }} onPointerDown={drag} />
-        {marks.map((m, i) => {
-          const base = tops[i] ?? 0;
+        {marks.slice(turns.start, turns.end).map((m, local) => {
+          const i = turns.start + local;
+          const base = tops[local] ?? 0;
           // 山峰：hover 时以指针为中心，附近的线被从指针处向外推开、拉长。
           // 推的只是线 —— 命中框不动，aim 仍按原始位置命中，否则目标会
           // 从指针底下跑掉。半径与推距随刻度间距收缩，推距封顶在间距的
           // 四成：亮线 7px 加邻居 4px，推距再大就贴成重叠。
           // 点亮的那条不再位移，稳稳停在指针旁。
-          const gap = stepOf(marks.length, geom.current.rail);
+          const gap = turns.gap;
           const sigma = Math.max(24, gap * 1.4);
           const d = pointer == null ? 0 : base - pointer;
           const bell = pointer == null ? 0 : Math.exp(-(d * d) / (2 * sigma * sigma));
@@ -439,7 +468,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
             <button
               key={m.id}
               className="srail-m"
-              style={{ top: base }}
+              style={{ top: base, height: gap, marginTop: -gap / 2 }}
               data-on={lit ? "" : undefined}
               aria-label={m.text.slice(0, 40)}
               onMouseEnter={() => {
@@ -536,13 +565,13 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
             const y = railLocalY(e.clientY, e.currentTarget);
             setLPointer(y);
             const i = nearestHit(hitTops, y);
-            if (i >= 0) enterHits(i);
+            if (i >= 0) enterHits(results.start + i);
           }}
           onMouseLeave={() => setLPointer(null)}
           onClick={(e) => {
             if (e.detail === 0) return;
             const i = nearestHit(hitTops, railLocalY(e.clientY, e.currentTarget));
-            if (i >= 0) navTo("rail-click", i);
+            if (i >= 0) navTo("rail-click", results.start + i);
           }}
           onMouseEnter={() => {
             // 回到命中线带就中断淡出：泡可能还在 .out 的过渡里，拉回来。
@@ -553,10 +582,11 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
             }
           }}
         >
-          {hits.map((m, i) => {
-            const base = hitTops[i] ?? 0;
+          {hits.slice(results.start, results.end).map((m, local) => {
+            const i = results.start + local;
+            const base = hitTops[local] ?? 0;
             // 与右侧主刻度同一套山峰：默认 0.3 半透明，靠近指针渐实，选中的恒为 1。
-            const gap = stepOf(hits.length, geom.current.rail);
+            const gap = results.gap;
             const sigma = Math.max(24, gap * 1.4);
             const d = lPointer == null ? 0 : base - lPointer;
             const bell = lPointer == null ? 0 : Math.exp(-(d * d) / (2 * sigma * sigma));
@@ -573,7 +603,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
               <button
                 key={`hit-${m.id}-${i}`}
                 className="lrail-h"
-                style={{ top: base }}
+                style={{ top: base, height: gap, marginTop: -gap / 2 }}
                 data-on={lit ? "" : undefined}
                 aria-label={m.text.slice(0, 40)}
                 onClick={(e) => {
@@ -599,11 +629,20 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
           })}
         </nav>
       )}
+      <Pager layout={turns} change={start => {
+        pinned.current = false;
+        clickAnchor.current = here.current = -1;
+        setAt(-1); setPointer(null);
+        setTurnAnchor(following && start + turns.capacity >= marks.length ? null : start);
+      }} />
+      {findOpen && <Pager left layout={results} change={start => {
+        setHoverHit(-1); setPeekOn(false); setLPointer(null); setHitAnchor(start);
+      }} />}
       {hitShown && (
         <div
           ref={peekRef}
           className={`srail-peek hit${hitOut ? " out" : ""}`}
-          style={{ top: Math.min(Math.max(hitTops[hoverHit] ?? 0, 44), Math.max(44, geom.current.rail - 44)) }}
+          style={{ top: Math.min(Math.max(hitTops[hoverHit - results.start] ?? 0, 44), Math.max(44, geom.current.rail - 44)) }}
           role="tooltip"
         >
           <div className="hd">
@@ -620,7 +659,7 @@ export function Rail({ marks, total, scroll, flow, onJump, onGrab, bound, findOp
       {shown && (
         <div
           className="srail-peek"
-          style={{ top: Math.min(Math.max(tops[at] ?? 0, 44), Math.max(44, geom.current.rail - 44)) }}
+          style={{ top: Math.min(Math.max(tops[at - turns.start] ?? 0, 44), Math.max(44, geom.current.rail - 44)) }}
           role="tooltip"
         >
           <div className="hd">

@@ -14,6 +14,7 @@ import { entranceFirst } from "./entrance";
 import { Clip, ToolOutput } from "./ToolOutput";
 import { ExtensionView } from "./ExtensionView";
 import { ShowImageThumbnail, ViewImageLink } from "../ImagePreview";
+import type { WailsBind } from "../../port/wails";
 
 // The spec pops a symbol as it settles — colour arriving is the finish signal.
 // Only the transition may fire it: a restored transcript is all settled cards,
@@ -62,7 +63,7 @@ function WaitHint({ tool, running }: { tool: Tool; running: boolean }) {
     );
   }
   return tool.startedAt ? (
-    <span className="tag" title={t("wait 总耗时")}>{t("共 {duration}", { duration: duration(last.current - tool.startedAt) })}</span>
+    <span className="tag" title={t("wait 总耗时")}>{t("共 {duration}", { duration: duration(tool.durationMs ?? ((tool.endedAt || last.current) - tool.startedAt)) })}</span>
   ) : null;
 }
 
@@ -139,6 +140,24 @@ function CardArg({ raw, toolName = "", streaming, chars }: { raw?: string; toolN
   );
 }
 
+function sheetPreviews(name: string, tool: Tool) {
+  if ((name !== "view_video" && name !== "merge_images") || tool.err || !tool.output) return null;
+  try {
+    const result = JSON.parse(tool.output);
+    if (result.kind !== name || !Array.isArray(result.pages)) return null;
+    const links = result.pages.map((p: { artifact: string; size: number[]; page: number }) => {
+      if (!/^\.reasonix\/attachments\/sheet-[a-f0-9]{24}\.(png|webp)$/.test(p.artifact) ||
+          !Number.isInteger(p.page) || !Array.isArray(p.size)) throw new Error("invalid sheet");
+      const ext = p.artifact.endsWith(".webp") ? "webp" : "png";
+      return <ViewImageLink key={p.page} path={p.artifact} displayPath={`${name}-${p.page}.${ext}`}
+        detail={`[image: image/${ext}, ${p.size[0]}x${p.size[1]}]`} occurrenceKey={`tool:${tool.id}:${p.page}`} />;
+    });
+    return links.length ? <div className="out">{links}</div> : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ToolCard({
   itemId, tool, running, children = [], takeover, onExtInvoke, onPrepareFileRevert, onCommitFileRevert, waitHintEnabled = false, searchHit = false,
 }: {
@@ -166,6 +185,8 @@ export function ToolCard({
   // about who answered. Name the resolved tool; only a target that really is an
   // MCP tool reads MCP, which labelFor decides from the mcp__ prefix.
   const shown = tool.resolvedName || tool.name;
+  const sheets = sheetPreviews(shown, tool);
+  const files = shown === "show_file" && !tool.err ? parseShownFiles(tool.output) : null;
   // Running and settled are two different lines: the category says what it is
   // doing now, the label says what it was once it is done.
   const head = running ? runLabelFor(shown) : labelFor(shown);
@@ -212,7 +233,7 @@ export function ToolCard({
           {who && <span className="who" title={t("按 {name} 这份技能的设定跑的子代理", { name: who })}>{who}</span>}
           {from && <span className="src" title={t("外部服务 {name} 提供的工具", { name: from.server })}>{from.server}</span>}
           <span className="tag" title={tagHint(tool)}>{tagFor(tool)}</span>
-          {arg}
+          {!files && arg}
           {bad && <span className="fail">{badLabel}</span>}
           {tool.name === "wait" && waitHintEnabled ? <WaitHint tool={tool} running={running} /> : null}
           <Cost tools={[tool]} />
@@ -254,7 +275,9 @@ export function ToolCard({
 		    : shown === "show_image"
 		      ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
 		      : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />)}
-          {!imagePath && !tool.diff && !goal && tool.name !== "todo_write" && tool.output && !echoed && children.length === 0 && (
+          {sheets}
+          {files && <ShownFiles files={files} />}
+          {!sheets && !files && !imagePath && !tool.diff && !goal && tool.name !== "todo_write" && tool.output && !echoed && children.length === 0 && (
             <ToolOutput name={shown} text={tool.output} bound={tool.bound} id={tool.id} forceOpen={searchHit} />
           )}
             </>
@@ -300,6 +323,8 @@ export function ToolCard({
 
 function NestedCall({ tool, forceOpen = false }: { tool: Tool; forceOpen?: boolean }) {
   const shown = tool.resolvedName || tool.name;
+  const sheets = sheetPreviews(shown, tool);
+  const files = shown === "show_file" && !tool.err ? parseShownFiles(tool.output) : null;
 	const browserScreenshot = shown === "browser_read" && argOf(tool.args, "what") === "screenshot";
 	const sourceImagePath = shown === "view_image" || shown === "show_image" ? argOf(tool.args, "path", "file_path") : "";
 	const imagePath = browserScreenshot ? (tool.imagePath || "") : sourceImagePath ? (tool.imagePath || sourceImagePath) : "";
@@ -313,7 +338,7 @@ function NestedCall({ tool, forceOpen = false }: { tool: Tool; forceOpen?: boole
         <div className="hl">
           <span className="nm">{labelFor(shown)}</span>
           <span className="tag" title={tagHint(tool)}>{tagFor(tool)}</span>
-          <CardArg raw={tool.args} toolName={shown} />
+          {!files && <CardArg raw={tool.args} toolName={shown} />}
           <Cost tools={[tool]} />
         </div>
 		{imagePath && <div className="out">{browserScreenshot
@@ -324,7 +349,9 @@ function NestedCall({ tool, forceOpen = false }: { tool: Tool; forceOpen?: boole
 		  : shown === "show_image"
 		    ? <ShowImageThumbnail path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />
 		    : <ViewImageLink path={imagePath} displayPath={sourceImagePath} detail={tool.output} occurrenceKey={`tool:${tool.id}`} />}</div>}
-        {!imagePath && tool.output && (
+        {sheets}
+          {files && <ShownFiles files={files} />}
+        {!sheets && !files && !imagePath && tool.output && (
           <div className="out">
             <ToolOutput name={shown} text={tool.output} id={tool.id} forceOpen={forceOpen} />
           </div>
@@ -387,3 +414,40 @@ const tagHint = (tool: Tool) => {
 
 // Only the categories the spec gives a colour to; the rest stay neutral.
 const KINDED = new Set(["net", "deleg", "write", "mcp", "mem"]);
+
+type ShownFile = { id: string; name: string; path: string; format: string; size: number };
+
+function parseShownFiles(output?: string): ShownFile[] | null {
+  if (!output) return null;
+  try {
+    const data = JSON.parse(output);
+    if (data.kind === "show_file" && Array.isArray(data.files) && data.files.length &&
+        data.files.every((f: ShownFile) => typeof f?.path === "string" && typeof f.name === "string" && /^[a-f0-9]{64}$/.test(f.id))) {
+      return data.files;
+    }
+  } catch { /* Keep tool errors and truncated output visible. */ }
+  return null;
+}
+
+const FOLDER_ICON = "M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18";
+const FILE_ICON = "M6 3h7l5 5v13H6zM13 3v5h5";
+const isFolder = (file: ShownFile) => file.format === "folder" || file.format === "目录" || /[\\/]$/.test(file.path);
+
+function ShownFiles({ files }: { files: ShownFile[] }) {
+  const [selected, setSelected] = useState("");
+  const app = (window as unknown as WailsBind).go?.main?.App;
+  return <div className="shown-files" data-search-body>
+    {files.map(file => <button key={file.id} title={file.path} aria-expanded={selected === file.id}
+      onClick={() => app?.OpenPath ? void app.OpenPath(file.path) : setSelected(selected === file.id ? "" : file.id)}
+      onContextMenu={event => {
+        if (!app?.ShowFileMenu) return;
+        event.preventDefault();
+        void app.ShowFileMenu(file.path);
+      }}>
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+        <path d={isFolder(file) ? FOLDER_ICON : FILE_ICON} />
+      </svg>
+      <span>{file.name}{selected === file.id && <small>{file.path}</small>}</span>
+    </button>)}
+  </div>;
+}

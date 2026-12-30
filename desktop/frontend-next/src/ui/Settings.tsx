@@ -602,7 +602,7 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
               <div className="lrow">
                 <span className="tx">
                   <span className="lb">{t("图片输入")}</span>
-                  <span className="ds">{t("允许发送图片，并允许 AI 主动使用 view_image 检查本地图片。")}</span>
+                  <span className="ds">{t("允许发送图片并启用视觉分析。关闭后，AI 无法使用 view_image、view_video 和 merge_images。")}</span>
                 </span>
                 <Switch
                   on={look.imageInputEnabled !== false}
@@ -685,6 +685,50 @@ export function Settings({ port, status, theme, onTheme, contrast, onContrast, w
                   on={look.builtinBrowserAllowInvalidCertificates === true}
                   label={t("允许无效 HTTPS 证书")}
                   onClick={() => onLook({ ...look, builtinBrowserAllowInvalidCertificates: look.builtinBrowserAllowInvalidCertificates !== true })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("防止思考空转")}</span>
+                  <span className="ds">{t("启用流式重复检测：当模型反复输出相同内容时中断本轮思考。关闭后保持原有行为。")}</span>
+                </span>
+                <Switch
+                  on={look.reasoningLoopGuardEnabled !== false}
+                  label={t("防止思考空转")}
+                  onClick={() => onLook({ ...look, reasoningLoopGuardEnabled: look.reasoningLoopGuardEnabled === false })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("启用 show_file 工具")}</span>
+                  <span className="ds">{t("允许 AI 展示单个文件或文件列表，手机可查看详情并下载。需要展示图片内容时，请使用 show_image。")}</span>
+                </span>
+                <Switch
+                  on={look.showFileEnabled !== false}
+                  label={t("启用 show_file 工具")}
+                  onClick={() => onLook({ ...look, showFileEnabled: look.showFileEnabled === false })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("启用 view_video 工具")}</span>
+                  <span className="ds">{t("允许 AI 从本地视频按时间抽帧，拼成带时间戳的图片进行分析。仅分析画面，支持当前客户端可解码的视频。")}</span>
+                </span>
+                <Switch
+                  on={look.viewVideoEnabled !== false}
+                  label={t("启用 view_video 工具")}
+                  onClick={() => onLook({ ...look, viewVideoEnabled: look.viewVideoEnabled === false })}
+                />
+              </div>
+              <div className="lrow">
+                <span className="tx">
+                  <span className="lb">{t("启用 merge_images 工具")}</span>
+                  <span className="ds">{t("允许 AI 将多张本地图片按顺序拼成带编号的网格，便于对比和分析。")}</span>
+                </span>
+                <Switch
+                  on={look.mergeImagesEnabled !== false}
+                  label={t("启用 merge_images 工具")}
+                  onClick={() => onLook({ ...look, mergeImagesEnabled: look.mergeImagesEnabled === false })}
                 />
               </div>
               <CompactionRatio port={port} onChanged={onChanged} />

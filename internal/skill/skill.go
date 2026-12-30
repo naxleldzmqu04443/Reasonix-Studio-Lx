@@ -1129,29 +1129,39 @@ func (s *Store) globalSkillsRoot() string {
 	return filepath.Join(s.homeDir, ".reasonix", SkillsDirname)
 }
 
-// loadBodyWithReferences appends a directory-layout skill's sibling
-// references/*.md files to its body (Anthropic Skills compatibility), so depth
-// material is available without on-demand resolution. Flat skills have no
-// references dir and are returned unchanged.
+// Small top-level reference sets remain inline. Large sets use the same
+// on-demand index as nested documents so arbitrary file order cannot decide.
 func loadBodyWithReferences(skillPath, body string) string {
 	if filepath.Base(skillPath) != SkillFile {
 		return body
 	}
 	refsDir := filepath.Join(filepath.Dir(skillPath), "references")
+	if info, err := os.Lstat(refsDir); err != nil || !info.IsDir() {
+		return body
+	}
 	entries, err := os.ReadDir(refsDir)
 	if err != nil {
 		return body
 	}
 	var names []string
+	var size int64
 	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".md") {
-			names = append(names, e.Name())
+		if !resourcePath(e.Name()) || !strings.EqualFold(filepath.Ext(e.Name()), ".md") {
+			continue
 		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		size += info.Size()
+		if size > 32<<10 {
+			return body
+		}
+		names = append(names, e.Name())
 	}
 	if len(names) == 0 {
 		return body
 	}
-	sort.Strings(names)
 	var b strings.Builder
 	b.WriteString(body)
 	for _, n := range names {
@@ -1207,7 +1217,7 @@ func loadBodyWithScripts(skillPath, body string) string {
 
 func isScriptExt(ext string) bool {
 	switch strings.ToLower(ext) {
-	case "", ".sh", ".py", ".js", ".ts", ".rb", ".pl", ".php", ".ps1":
+	case "", ".sh", ".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".php", ".ps1":
 		return true
 	default:
 		return false

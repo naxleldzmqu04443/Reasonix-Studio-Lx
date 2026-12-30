@@ -1,3 +1,4 @@
+import { useMobileWorkspaces } from "./mobileWorkspaces";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import { reason } from "../i18n/kernel";
@@ -21,7 +22,7 @@ import { Welcome } from "./Welcome";
 import type { WailsBind } from "../port/wails";
 import { savePreference, storedPreference } from "../port/electron";
 
-const NO_REPORT: PaneReport = { status: null, title: "", steer: 0, run: "idle", live: false, cost: "" };
+const NO_REPORT: PaneReport = { status: null, title: "", steer: 0, run: "idle", live: false, cost: "", ask: false };
 const BROWSER_SAFE_RATIO = .07;
 
 function initialBrowserWidth() {
@@ -98,6 +99,7 @@ export function App({ hub }: { hub: HubPort }) {
   const [error, setError] = useState("");
   // false = closed, true = open at its last section, a string = open there.
   const [settings, setSettings] = useState<string | boolean>(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState(() => storedPreference("rx-theme") ?? "auto");
   // Missing values and the legacy empty value used to follow the operating
   // system's contrast preference. Keep explicit user choices, but make the
@@ -156,7 +158,9 @@ export function App({ hub }: { hub: HubPort }) {
   activeRef.current = active;
   const runsRef = useRef(runs);
   runsRef.current = runs;
+  const completions=useRef<Record<string,string>>({});
   const liveRef = useRef<Record<string, boolean>>({});
+  const askRef = useRef<Record<string, boolean>>({});
   const lookRef = useRef(look);
   lookRef.current = look;
   // Keep the last complete report for every pane without making background
@@ -189,11 +193,23 @@ export function App({ hub }: { hub: HubPort }) {
       return updated;
     });
     if (wasLive && !next.live) {
+      completions.current[id]=crypto.randomUUID();
       const alreadyReading = id === activeRef.current && document.visibilityState === "visible" && document.hasFocus();
       if (!alreadyReading) {
         setUnread((current) => current.has(id) ? current : new Set(current).add(id));
         if (lookRef.current.completionNotificationsEnabled) {
           void attentionPort.current?.notifyCompletion(next.title || t("会话"));
+        }
+      }
+    }
+    const wasAsk = askRef.current[id] === true;
+    askRef.current[id] = next.ask;
+    if (next.ask && !wasAsk) {
+      const alreadyReading = id === activeRef.current && document.visibilityState === "visible" && document.hasFocus();
+      if (!alreadyReading) {
+        setUnread((current) => current.has(id) ? current : new Set(current).add(id));
+        if (lookRef.current.completionNotificationsEnabled) {
+          void attentionPort.current?.notifyAsk(next.title || t("会话"));
         }
       }
     }
@@ -230,6 +246,9 @@ export function App({ hub }: { hub: HubPort }) {
   const reloadPanes = useCallback(async () => {
     const list = await hub.runtimes().catch(() => [] as RuntimeView[]);
     setRuntimes(list);
+    if(!list.some(rt=>rt.id===activeRef.current)){
+      setReport(reportsRef.current[list[0]?.id ?? ""] ?? NO_REPORT);
+    }
     setActive((cur) => (list.some((rt) => rt.id === cur) ? cur : (list[0]?.id ?? "")));
     await reloadTree();
   }, [hub, reloadTree]);
@@ -497,6 +516,7 @@ export function App({ hub }: { hub: HubPort }) {
   }, []);
 
   const adder = useAddWorkspace(hub, reloadTree, fail);
+  useMobileWorkspaces({hub, liveIds, tree, active, runtimes, reloadTree, reloadPanes, unfold: root => onFold(root, false)});
   // 每个窗口都有一个根 —— 没选过项目时那是它碰巧启动的地方。两者读起来一样，
   // 于是「从哪加项目」这句问题永远问不出口；只有内核说的 remembered 分得开。
   const [claimed, setClaimed] = useState(() => localStorage.getItem("rx-claim") === "off");
@@ -539,6 +559,10 @@ export function App({ hub }: { hub: HubPort }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (mobileOpen) {
+        if (e.key === "Escape") setMobileOpen(false);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault();
         if (e.shiftKey) setSide((v) => !v);
@@ -560,7 +584,7 @@ export function App({ hub }: { hub: HubPort }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [activePort, running, settings, showPrefs]);
+  }, [activePort, running, settings, mobileOpen, showPrefs]);
 
   // A setting changed in the pane is a fact about the session behind it, and
   // the pane is what holds that fact. Without a nudge it keeps polling only
@@ -600,6 +624,15 @@ export function App({ hub }: { hub: HubPort }) {
     () => runtimes.map((rt, i) => ({ rt, title: titleFor(rt, i), run: runs[rt.id]?.run ?? "idle", live: runs[rt.id]?.live ?? false })),
     [runtimes, titleFor, runs],
   );
+  useEffect(()=>{
+    void window.companion?.invoke("roster", {active, tabs:tabs.map(({rt,title,run,live})=>({
+      id:rt.id,root:rt.root,workspace:rt.name,title,run,live,path:rt.sessionPath||"",
+      completed:completions.current[rt.id]||"",unread:unread.has(rt.id),ask:askRef.current[rt.id]?"1":""
+    }))});
+  },[active,tabs,unread]);
+  useEffect(()=>window.companion?.listen("read",({runtime,completed})=>{
+    if(completed&&completions.current[runtime]===completed)markRead(runtime);
+  }),[markRead]);
   const activeTab = tabs.find((tab) => tab.rt.id === active);
   // The folder only earns tab space when the panes actually span more than one.
   const manyRoots = useMemo(() => new Set(runtimes.map((rt) => rt.root)).size > 1, [runtimes]);
@@ -669,6 +702,7 @@ export function App({ hub }: { hub: HubPort }) {
       data-side={side ? "on" : "off"}
       data-plan={report.status?.plan ? "on" : "off"}
       data-apv={report.status?.toolApprovalMode ?? "ask"}
+      inert={mobileOpen}
       data-prefs={settings ? "" : undefined}
       data-tabs={runtimes.length > 1 ? "" : undefined}
       style={{ "--rail-open": `${railW}px`, "--side-open": `${sideW}px`, "--browser-w": `${browserW}px` } as CSSProperties}
@@ -688,6 +722,8 @@ export function App({ hub }: { hub: HubPort }) {
         browserEnabled={look.builtinBrowserEnabled !== false}
         browserOpen={browserHasTabs}
         onBrowser={openBrowser}
+        mobileOpen={mobileOpen}
+        onMobileOpen={setMobileOpen}
         canUndoRewind={!!rewindUndo}
         onUndoRewind={undoRewind}
       />
@@ -813,7 +849,7 @@ export function App({ hub }: { hub: HubPort }) {
               key={active}
               port={activePort}
               mode={browserMode}
-              suspended={!!settings}
+              suspended={!!settings || mobileOpen}
               onMode={setBrowserMode}
               onMinimize={() => setBrowserMode("min")}
               onClose={closeBrowser}

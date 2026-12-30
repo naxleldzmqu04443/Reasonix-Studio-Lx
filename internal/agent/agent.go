@@ -52,6 +52,12 @@ const finishReasonClientReasoningLimit = "client_reasoning_limit"
 
 var errReasoningByteLimitExceeded = errors.New("reasoning output exceeded client byte limit")
 
+// finishReasonClientReasoningLoop marks a stream the loop guard ended: the
+// model kept writing the same lines instead of moving on.
+const finishReasonClientReasoningLoop = "client_reasoning_loop"
+
+var errReasoningLoopDetected = errors.New("reasoning output is repeating itself")
+
 // DeliveryRuntimeMarker is the retired delivery contract block. Nothing
 // appends it any more; it survives byte-exact so a session recorded before
 // the retirement still strips it out of previews and steer replay.
@@ -992,6 +998,10 @@ type Options struct {
 	// ([yyyy-MM-dd HH:mm]) so the model can reason about when messages were
 	// written. False preserves the byte-exact wire format without prefixes.
 	SendTimestampsEnabled bool
+	// ReasoningLoopGuard ends a reasoning stream once its recent window is
+	// mostly repeated lines. The zero value keeps the historical unbounded
+	// stream, so nothing changes for callers that do not opt in.
+	ReasoningLoopGuard bool
 
 	// Hooks fires PreToolUse / PostToolUse shell hooks around tool calls. nil
 	// disables hook firing.
@@ -1177,6 +1187,7 @@ func New(prov provider.Provider, tools *tool.Registry, session *Session, opts Op
 			archiveDir:             opts.ArchiveDir,
 			waitTimeoutHintEnabled: opts.WaitTimeoutHintEnabled,
 			sendTimestampsEnabled:  opts.SendTimestampsEnabled,
+			reasoningLoopGuard:     opts.ReasoningLoopGuard,
 		},
 		sess: sessionRuntime{
 			conversation: session,
@@ -1736,6 +1747,7 @@ func (a *Agent) streamWithFrozen(ctx context.Context, turn int, sink event.Sink,
 	defer trackPublishedHostStream(ctx, cancel)()
 	ch, err := a.streamProviderRequest(ctx, req)
 	if err != nil {
+		a.sess.reportUpstream("", sink)
 		return streamedTurn{usage: provider.UsageWithRequestAttemptCount(ctx, nil), err: err}
 	}
 
@@ -1746,6 +1758,11 @@ func (a *Agent) streamWithFrozen(ctx context.Context, turn int, sink event.Sink,
 	transformReasoning := a.svc.hooks != nil && a.svc.hooks.HasPostLLMCall()
 
 	var text, reasoning strings.Builder
+	// Nil unless the desktop switch is on, so the guard costs nothing when off.
+	var reasoningLoop *reasoningLoopDetector
+	if a.reasoningLoopGuard {
+		reasoningLoop = newReasoningLoopDetector()
+	}
 	var signature string                    // provider-issued proof for the reasoning (Anthropic thinking)
 	var reasoningID, reasoningStatus string // Responses reasoning item id/status (meta chunk)
 	var calls []provider.ToolCall
@@ -1782,6 +1799,7 @@ func (a *Agent) streamWithFrozen(ctx context.Context, turn int, sink event.Sink,
 		}
 		return stored, display
 	}
+	routeSeen := false
 	for {
 		var chunk provider.Chunk
 		select {
@@ -1839,6 +1857,18 @@ func (a *Agent) streamWithFrozen(ctx context.Context, turn int, sink event.Sink,
 			}
 			chunk = c
 		}
+		if chunk.Type == provider.ChunkUpstream {
+			a.sess.reportUpstream(chunk.Text, sink)
+			if route := a.OpenRouter(); route != nil {
+				route.RecordUpstream(chunk.Text)
+			}
+			routeSeen = true
+			continue
+		}
+		if !routeSeen {
+			a.sess.reportUpstream("", sink)
+			routeSeen = true
+		}
 		switch chunk.Type {
 		case provider.ChunkReasoning:
 			reasoning.WriteString(chunk.Text)
@@ -1855,6 +1885,13 @@ func (a *Agent) streamWithFrozen(ctx context.Context, turn int, sink event.Sink,
 			}
 			if chunk.Text != "" && !transformReasoning {
 				sink.Emit(event.Event{Kind: event.Reasoning, Text: chunk.Text})
+			}
+			if reasoningLoop != nil && reasoningLoop.Observe(chunk.Text) {
+				stored, _ := finishReasoning()
+				usage = bestEffortStreamUsage(usage, text.Len(), reasoning.Len(), finishReasonClientReasoningLoop)
+				usage = provider.UsageWithRequestAttemptCount(ctx, usage)
+				a.storeLatestRequestUsage(usage)
+				return collect(stored, errReasoningLoopDetected)
 			}
 			if a.reasoningByteLimit > 0 && reasoning.Len() > a.reasoningByteLimit {
 				stored, _ := finishReasoning()
@@ -2590,6 +2627,8 @@ func finishReasonMessage(u *provider.Usage) (string, bool) {
 		return "response truncated: hit max output tokens", true
 	case finishReasonClientReasoningLimit:
 		return "response stopped: hit the client reasoning safety limit", true
+	case finishReasonClientReasoningLoop:
+		return "response stopped: reasoning was repeating itself", true
 	case "content_filter":
 		return "response blocked by content filter", true
 	case "repetition_truncation":

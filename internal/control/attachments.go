@@ -291,6 +291,15 @@ func ImageDataURLInRoot(root, path string) (string, error) {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw), nil
 }
 
+var sheetPreviewName = regexp.MustCompile(`^sheet-[a-f0-9]{24}\.(png|webp)$`)
+
+func previewByteLimit(target string) int64 {
+	if sheetPreviewName.MatchString(filepath.Base(target)) && filepath.Base(filepath.Dir(target)) == "attachments" && filepath.Base(filepath.Dir(filepath.Dir(target))) == ".reasonix" {
+		return 32 << 20
+	}
+	return maxImageAttachmentBytes
+}
+
 // WorkspaceImageDataURLInRoot is the preview counterpart of view_image. It
 // accepts attachment references and ordinary image paths inside the workspace,
 // while refusing symlinks, directories, oversized files, and paths that escape
@@ -310,9 +319,13 @@ func WorkspaceImageDataURLInRoot(root, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, maxImageAttachmentBytes+1))
+	limit := previewByteLimit(target)
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return "", err
+	}
+	if int64(len(raw)) > limit {
+		return "", fmt.Errorf("preview image exceeds %d MiB", limit>>20)
 	}
 	if after, statErr := f.Stat(); statErr != nil || !os.SameFile(opened, after) || after.Size() != opened.Size() {
 		return "", fmt.Errorf("preview image changed while reading")
@@ -368,8 +381,8 @@ func WorkspaceImagePathInRoot(root, path string) (string, error) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("image path must not be a symlink")
 	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxImageAttachmentBytes {
-		return "", fmt.Errorf("preview image must be a regular file between 1 byte and 10 MB")
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > previewByteLimit(target) {
+		return "", fmt.Errorf("preview image must be a regular file between 1 byte and %d MiB", previewByteLimit(target)>>20)
 	}
 	return target, nil
 }

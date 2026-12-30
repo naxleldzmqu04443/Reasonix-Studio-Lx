@@ -110,6 +110,44 @@ func TestAppearanceShowImageDefaultsOnAndPersistsExplicitChoice(t *testing.T) {
 	}
 }
 
+func TestAppearanceSheetToolsIndependent(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	handler := New(&appearanceCtl{}, NewBroadcaster(), config.ServeConfig{}).Handler()
+	for i, v := range []struct {
+		key                 string
+		value, video, merge bool
+	}{
+		{"", false, true, true}, {"viewVideoEnabled", false, false, true}, {"mergeImagesEnabled", false, false, false},
+		{"viewVideoEnabled", true, true, false}, {"mergeImagesEnabled", true, true, true},
+	} {
+		if v.key != "" {
+			rec := appearanceRequest(t, handler, http.MethodPost, map[string]any{v.key: v.value})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("step %d: %s", i, rec.Body.String())
+			}
+		}
+		got := readAppearance(t, handler)
+		if got.ViewVideoEnabled != v.video || got.MergeImagesEnabled != v.merge || !got.ShowFileEnabled {
+			t.Fatalf("step %d: %+v", i, got)
+		}
+	}
+}
+
+func TestAppearanceShowFileDefaultsOnAndPersistsExplicitChoice(t *testing.T) {
+	t.Setenv("REASONIX_HOME", t.TempDir())
+	handler := New(&appearanceCtl{}, NewBroadcaster(), config.ServeConfig{}).Handler()
+	if !readAppearance(t, handler).ShowFileEnabled {
+		t.Fatal("show_file must default on")
+	}
+	rec := appearanceRequest(t, handler, http.MethodPost, map[string]any{"showFileEnabled": false})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable show_file = %d", rec.Code)
+	}
+	if readAppearance(t, handler).ShowFileEnabled {
+		t.Fatal("show_file choice did not survive a fresh read")
+	}
+}
+
 func TestAppearanceBuiltinBrowserDefaultsOnAndPersistsOff(t *testing.T) {
 	t.Setenv("REASONIX_HOME", t.TempDir())
 	handler := New(&appearanceCtl{}, NewBroadcaster(), config.ServeConfig{}).Handler()

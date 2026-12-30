@@ -20,6 +20,10 @@ type turnRuntime struct {
 	contextToolRepairs int
 	graceRound         bool
 	recoveryGraceRound bool
+	// reasoningLoopHits counts the loop-guard cuts in this run. A real user
+	// message (new run or mid-turn steer) resets it; the guard's own reminder
+	// does not.
+	reasoningLoopHits int
 
 	executorHandoff bool
 	input           string

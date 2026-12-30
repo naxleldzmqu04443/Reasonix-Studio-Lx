@@ -102,7 +102,7 @@ func (a *Agent) selectDiagnosticLines(ctx context.Context, content string) ([]in
 	}()
 	defer trackPublishedHostStream(ctx, cancel)()
 
-	ch, err := a.svc.prov.Stream(ctx, provider.Request{
+	ch, err := a.streamProviderRequest(ctx, provider.Request{
 		Messages: []provider.Message{
 			{Role: provider.RoleSystem, Content: diagnosisSystemPrompt},
 			{Role: provider.RoleUser, Content: numbered.String()},

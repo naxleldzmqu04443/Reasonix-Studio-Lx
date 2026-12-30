@@ -30,6 +30,10 @@ export function Memory({ port }: { port: AgentPort }) {
       })
       .catch(() => setItems(null));
   };
+  useEffect(()=>{
+    window.addEventListener("reasonix-memory-change",reload);
+    return ()=>window.removeEventListener("reasonix-memory-change",reload);
+  },[port]);
   useEffect(reload, [port]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!items) return <div className="empty">{t("读不到记忆。")}</div>;

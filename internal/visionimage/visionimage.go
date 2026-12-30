@@ -50,6 +50,15 @@ func Ext(mime string) string {
 }
 
 func Fit(raw []byte, mime string) ([]byte, string, error) {
+	return fit(raw, mime, MaxDim)
+}
+
+// 4096 also fits DeepSeek requests containing 15 or more images.
+func FitViewImage(raw []byte, mime string) ([]byte, string, error) {
+	return fit(raw, mime, 4096)
+}
+
+func fit(raw []byte, mime string, maxDim int) ([]byte, string, error) {
 	if Ext(mime) == "" {
 		return nil, "", fmt.Errorf("%w: no decoder for %s here, so its dimensions cannot be checked", ErrUnfit, mime)
 	}
@@ -57,7 +66,7 @@ func Fit(raw []byte, mime string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: the bytes do not decode as %s, so its dimensions cannot be checked", ErrUnfit, mime)
 	}
-	if cfg.Width <= MaxDim && cfg.Height <= MaxDim {
+	if cfg.Width <= maxDim && cfg.Height <= maxDim {
 		return raw, mime, nil
 	}
 	if int64(cfg.Width)*int64(cfg.Height) > maxDecodePixels {
@@ -68,7 +77,7 @@ func Fit(raw []byte, mime string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %dx%d failed to decode past its header", ErrUnfit, cfg.Width, cfg.Height)
 	}
-	w, h := scaledDims(cfg.Width, cfg.Height, MaxDim)
+	w, h := scaledDims(cfg.Width, cfg.Height, maxDim)
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Over, nil)
 

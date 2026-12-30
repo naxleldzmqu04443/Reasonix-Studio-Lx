@@ -260,7 +260,7 @@ func toWireUsage(e event.Event) *Usage {
 		wire.CacheDiagnostics = ToWireCacheDiagnostics(e.CacheDiagnostics)
 	}
 	quote := e.CostQuote
-	if quote == nil && e.Pricing != nil {
+	if quote == nil && (e.Pricing != nil || u.ReportedCostUSD != nil) {
 		quote = event.EnsureCostQuote(e, nil)
 	}
 	if quote != nil {
@@ -612,7 +612,7 @@ func ToWireGuardian(g event.GuardianResult) *Guardian {
 			CacheMissTokens: u.CacheMissTokens, ReasoningTokens: u.ReasoningTokens,
 			Estimated: u.Estimated,
 		}
-		if g.Pricing != nil {
+		if g.Pricing != nil || u.ReportedCostUSD != nil {
 			q := event.EnsureCostQuote(event.Event{Kind: event.Usage, Usage: u, Pricing: g.Pricing}, nil)
 			if q != nil {
 				out.Usage.CostQuote = q
@@ -689,6 +689,7 @@ var kindNames = map[event.Kind]string{
 	event.TurnDone:                "turn_done",
 	event.CompactionStarted:       "compaction_started",
 	event.CompactionProgress:      "compaction_progress",
+	event.Upstream:                "upstream",
 	event.CompactionDone:          "compaction_done",
 	event.ToolProgress:            "tool_progress",
 	event.MCPSurfaceReady:         "mcp_surface_ready",

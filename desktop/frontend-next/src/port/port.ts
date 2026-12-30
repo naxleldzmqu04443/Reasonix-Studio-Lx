@@ -299,6 +299,8 @@ export interface AgentPort {
   // browser build should try its Clipboard API fallback instead.
   copyImage(path: string): Promise<boolean>;
   notifyCompletion(title: string): Promise<void>;
+  // Same visibility contract as notifyCompletion, for a turn waiting on an answer.
+  notifyAsk(title: string): Promise<void>;
   setUnreadCount(count: number): Promise<void>;
   // Names what dropped paths are called inside a turn, in the order given.
   dropRefs(paths: string[]): Promise<DroppedRef[]>;
@@ -350,6 +352,10 @@ export interface AgentPort {
   clearPlan(): Promise<void>;
   setApprovalMode(mode: ApprovalMode): Promise<void>;
   setPreset(preset: Preset): Promise<void>;
+  routerHistory?(version:string, tag:string): Promise<unknown>;
+  routerWarm?(): Promise<void>;
+  routerList?(refresh?: boolean): Promise<import("../ui/panels/routerPanel").RouterCatalog>;
+  routerSelect?(version: string, order: string[], scope?: "model"|"session"): Promise<import("../ui/panels/routerPanel").RouterCatalog>;
   setModel(ref: string): Promise<void>;
   setEffort(effort: string): Promise<void>;
   setGoal(text: string): Promise<void>;

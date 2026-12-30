@@ -1,7 +1,7 @@
 import type { Metrics } from "../state/session";
 import { RMark } from "./RMark";
 import { t } from "../i18n";
-import { money, pct, tokens } from "../i18n/format";
+import { sessionMoney, pct, tokens } from "../i18n/format";
 import { useBump, useFresh, useTicker } from "./num";
 
 
@@ -26,7 +26,6 @@ export function RunStrip({ doing, metrics, steps, elapsed }: Props) {
   const upShown = useTicker(up);
   const outShown = useTicker(metrics.out);
   const rateShown = useTicker(rate);
-  const costShown = useTicker(metrics.cost);
   return (
     <div className="runstrip" data-rx={useFresh(metrics.out) ? "" : undefined}>
       <RMark />
@@ -43,7 +42,7 @@ export function RunStrip({ doing, metrics, steps, elapsed }: Props) {
       <span className="mt">
         {t("缓存")} <span className="hit">{pct(rateShown / 100, 1)}</span>
       </span>
-      <span className="yen">{money(costShown, metrics.currency)}</span>
+      <span className="yen">{sessionMoney(metrics)}</span>
     </div>
   );
 }

@@ -45,6 +45,9 @@ export interface Appearance {
   imageInputEnabled?: boolean;
   // Exposes the display-only show_image tool. Missing keeps upgrades enabled.
   showImageEnabled?: boolean;
+  showFileEnabled?: boolean;
+  viewVideoEnabled?: boolean;
+  mergeImagesEnabled?: boolean;
   // Studio-only completion attention: toast delivery is conditional on the
   // finished conversation not already being visible.
   completionNotificationsEnabled?: boolean;
@@ -62,6 +65,9 @@ export interface Appearance {
   // Authorizes explicit isolated browser contexts to ignore invalid/self-signed
   // HTTPS certificates. Missing means off.
   builtinBrowserAllowInvalidCertificates?: boolean;
+  // Ends a reasoning stream once its recent window is mostly repeated lines.
+  // Missing means on, matching the other prompt-side switches.
+  reasoningLoopGuardEnabled?: boolean;
   wallpaper?: Wallpaper;
 }
 

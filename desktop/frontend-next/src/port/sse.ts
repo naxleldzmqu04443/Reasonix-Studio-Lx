@@ -1,6 +1,7 @@
 import type { AccountState, AgentPort, Appearance, BrowserInput, BrowserScreenshot, BrowserTab, Completion, DeviceGrant, ProviderProbe, UpdateProgress, VersionHub, ApprovalMode, ApprovalVerdict, Checkpoint, RewindPlan, RewindResult, RewindScope, HistoryMessage, ModelEntry, Preset, ProviderSetup, RoleAssignments, SessionEntry, SessionStatus, HookDryRun, HookEntry, MemoryCatalog, MemoryEdit, UsageReport, McpDraft, PluginExport, WorkspaceInfo } from "./port";
 import { HttpError, type Attachment, type DroppedRef, type PendingSteer, type WorkspaceChanges } from "./port";
 import { SseTheme } from "./sse_theme";
+import { paneSubscription } from "./electron";
 import type { WailsBind } from "./wails";
 import type { StoragePlan, StorageState } from "./storage";
 import type { WireEvent } from "./wire";
@@ -369,6 +370,10 @@ export class SsePort extends SseTheme implements AgentPort {
     await (window as unknown as WailsBind).go?.main?.App?.NotifyCompletion?.(title);
   }
 
+  async notifyAsk(title: string) {
+    await (window as unknown as WailsBind).go?.main?.App?.NotifyAsk?.(title);
+  }
+
   async setUnreadCount(count: number) {
     await (window as unknown as WailsBind).go?.main?.App?.SetUnreadCount?.(count);
   }
@@ -515,6 +520,15 @@ export class SsePort extends SseTheme implements AgentPort {
       };
     }
 
+    const subscribePane = paneSubscription();
+    if (subscribePane && this.rt) {
+      const off = subscribePane(this.rt, feed);
+      return () => {
+        live = false;
+        off();
+      };
+    }
+
     // EventSource resumes on its own: it reconnects carrying the last id it
     // saw, and the server replays from there. Recovery here is for the frames
     // shed without the connection ever dropping.
@@ -600,6 +614,30 @@ export class SsePort extends SseTheme implements AgentPort {
   }
   setPreset(preset: Preset) {
     return this.post("/preset", { preset });
+  }
+  async routerHistory(version:string, tag:string) {
+    const path = "/openrouter?" + new URLSearchParams({version, history:tag});
+    const res = await fetch(this.base + path, {credentials:"same-origin"});
+    if (!res.ok) await SsePort.fail(path, res);
+    return res.json();
+  }
+  async routerWarm() {
+    const path = "/openrouter?warm=1";
+    const res = await fetch(this.base + path, {credentials:"same-origin"});
+    if (!res.ok) await SsePort.fail(path, res);
+  }
+  async routerList(refresh = false) {
+    const path = "/openrouter" + (refresh ? "?refresh=1" : "");
+    const res = await fetch(this.base + path, {credentials:"same-origin"});
+    if (!res.ok) await SsePort.fail(path, res);
+    const catalog = await res.json() as import("../ui/panels/routerPanel").RouterCatalog;
+    window.dispatchEvent(new CustomEvent("rx-router", {detail:{port:this,catalog}}));
+    return catalog;
+  }
+  async routerSelect(version: string, order: string[], scope: "model"|"session" = "model") {
+    const catalog = await this.post0<import("../ui/panels/routerPanel").RouterCatalog>("/openrouter", {version,order,scope});
+    window.dispatchEvent(new CustomEvent("rx-router", {detail:{port:this,catalog}}));
+    return catalog;
   }
   setModel(ref: string) {
     return this.post("/model", { ref });

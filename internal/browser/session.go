@@ -369,6 +369,13 @@ func (s *Session) open(ctx context.Context, rawURL, tabID string, opts OpenOptio
 	if err != nil {
 		return TabInfo{}, err
 	}
+	// A tab created from a named opener belongs to that page's own navigation
+	// history: report it back so the next Act names the tab it produced.
+	if create && tabID != "" {
+		if opener, oerr := s.tab(tabID); oerr == nil {
+			opener.notePopup(t.id)
+		}
+	}
 	if !beside || s.activeTab() == nil {
 		s.activate(t)
 	}

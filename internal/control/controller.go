@@ -3735,7 +3735,11 @@ func (c *Controller) snapshotWithDurability(markActivity, forceRewrite, shutdown
 	// like SetBranchModelPreserveUpdated. The single write subsumes the old
 	// EnsureBranchMeta / SetBranchModel / TouchBranchMeta sequence.
 	preview, turns := agent.SessionPreviewFromMessages(s.Snapshot())
-	if err := agent.UpdateSessionMeta(path, modelRef, preview, turns, markActivity); err != nil {
+	upstreamName := ""
+	if c.executor != nil {
+		upstreamName = c.executor.UpstreamKnown()
+	}
+	if err := agent.UpdateSessionMeta(path, modelRef, preview, turns, markActivity, upstreamName); err != nil {
 		return transcriptDurable, err
 	}
 	c.extensionSessionPayloadEvent(extension.PointSessionSave, savePayload)

@@ -51,12 +51,16 @@ type appearanceView struct {
 	FontMono                               string         `json:"fontMono,omitempty"`
 	ImageInputEnabled                      bool           `json:"imageInputEnabled"`
 	ShowImageEnabled                       bool           `json:"showImageEnabled"`
+	ShowFileEnabled                        bool           `json:"showFileEnabled"`
+	ViewVideoEnabled                       bool           `json:"viewVideoEnabled"`
+	MergeImagesEnabled                     bool           `json:"mergeImagesEnabled"`
 	CompletionNotificationsEnabled         bool           `json:"completionNotificationsEnabled"`
 	BuiltinTimerEnabled                    bool           `json:"builtinTimerEnabled"`
 	WaitTimeoutHintEnabled                 bool           `json:"waitTimeoutHintEnabled"`
 	SendTimestampsEnabled                  bool           `json:"sendTimestampsEnabled"`
 	BuiltinBrowserEnabled                  bool           `json:"builtinBrowserEnabled"`
 	BuiltinBrowserAllowInvalidCertificates bool           `json:"builtinBrowserAllowInvalidCertificates"`
+	ReasoningLoopGuardEnabled              bool           `json:"reasoningLoopGuardEnabled"`
 	Wallpaper                              *wallpaperView `json:"wallpaper,omitempty"`
 }
 
@@ -74,8 +78,8 @@ func appearanceDir() string {
 	return filepath.Join(config.MemoryUserDir(), "appearance")
 }
 
-func viewOf(a config.AppearanceConfig, language string, imageInputEnabled, showImageEnabled, completionNotificationsEnabled, builtinTimerEnabled, waitTimeoutHintEnabled, sendTimestampsEnabled, builtinBrowserEnabled, builtinBrowserAllowInvalidCertificates bool) appearanceView {
-	out := appearanceView{Language: language, Zoom: a.Zoom, ReadSize: a.ReadSize, FontUI: a.FontUI, FontMono: a.FontMono, ImageInputEnabled: imageInputEnabled, ShowImageEnabled: showImageEnabled, CompletionNotificationsEnabled: completionNotificationsEnabled, BuiltinTimerEnabled: builtinTimerEnabled, WaitTimeoutHintEnabled: waitTimeoutHintEnabled, SendTimestampsEnabled: sendTimestampsEnabled, BuiltinBrowserEnabled: builtinBrowserEnabled, BuiltinBrowserAllowInvalidCertificates: builtinBrowserAllowInvalidCertificates}
+func viewOf(a config.AppearanceConfig, language string, imageInputEnabled, showImageEnabled, showFileEnabled, viewVideoEnabled, mergeImagesEnabled, completionNotificationsEnabled, builtinTimerEnabled, waitTimeoutHintEnabled, sendTimestampsEnabled, builtinBrowserEnabled, builtinBrowserAllowInvalidCertificates, reasoningLoopGuardEnabled bool) appearanceView {
+	out := appearanceView{Language: language, Zoom: a.Zoom, ReadSize: a.ReadSize, FontUI: a.FontUI, FontMono: a.FontMono, ImageInputEnabled: imageInputEnabled, ShowImageEnabled: showImageEnabled, ShowFileEnabled: showFileEnabled, ViewVideoEnabled: viewVideoEnabled, MergeImagesEnabled: mergeImagesEnabled, CompletionNotificationsEnabled: completionNotificationsEnabled, BuiltinTimerEnabled: builtinTimerEnabled, WaitTimeoutHintEnabled: waitTimeoutHintEnabled, SendTimestampsEnabled: sendTimestampsEnabled, BuiltinBrowserEnabled: builtinBrowserEnabled, BuiltinBrowserAllowInvalidCertificates: builtinBrowserAllowInvalidCertificates, ReasoningLoopGuardEnabled: reasoningLoopGuardEnabled}
 	if a.Wallpaper.File != "" {
 		out.Wallpaper = &wallpaperView{
 			URL:     "/appearance/wallpaper/" + a.Wallpaper.File,
@@ -94,7 +98,7 @@ func (s *Server) appearance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, viewOf(cfg.Desktop.Appearance, cfg.DesktopLanguage(), cfg.DesktopImageInputEnabled(), cfg.DesktopShowImageEnabled(), cfg.Notifications.Enabled && cfg.Notifications.TurnDone, cfg.DesktopBuiltinTimerEnabled(), cfg.DesktopWaitTimeoutHintEnabled(), cfg.DesktopSendTimestampsEnabled(), cfg.DesktopBuiltinBrowserEnabled(), cfg.DesktopBuiltinBrowserAllowInvalidCertificates()))
+	writeJSON(w, viewOf(cfg.Desktop.Appearance, cfg.DesktopLanguage(), cfg.DesktopImageInputEnabled(), cfg.DesktopShowImageEnabled(), cfg.DesktopShowFileEnabled(), cfg.DesktopViewVideoEnabled(), cfg.DesktopMergeImagesEnabled(), cfg.Notifications.Enabled && cfg.Notifications.TurnDone, cfg.DesktopBuiltinTimerEnabled(), cfg.DesktopWaitTimeoutHintEnabled(), cfg.DesktopSendTimestampsEnabled(), cfg.DesktopBuiltinBrowserEnabled(), cfg.DesktopBuiltinBrowserAllowInvalidCertificates(), cfg.DesktopReasoningLoopGuardEnabled()))
 }
 
 // Sizes are clamped rather than rejected: a value out of range is a slider
@@ -108,12 +112,16 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 		FontMono                               string  `json:"fontMono"`
 		ImageInputEnabled                      *bool   `json:"imageInputEnabled"`
 		ShowImageEnabled                       *bool   `json:"showImageEnabled"`
+		ShowFileEnabled                        *bool   `json:"showFileEnabled"`
+		ViewVideoEnabled                       *bool   `json:"viewVideoEnabled"`
+		MergeImagesEnabled                     *bool   `json:"mergeImagesEnabled"`
 		CompletionNotificationsEnabled         *bool   `json:"completionNotificationsEnabled"`
 		BuiltinTimerEnabled                    *bool   `json:"builtinTimerEnabled"`
 		WaitTimeoutHintEnabled                 *bool   `json:"waitTimeoutHintEnabled"`
 		SendTimestampsEnabled                  *bool   `json:"sendTimestampsEnabled"`
 		BuiltinBrowserEnabled                  *bool   `json:"builtinBrowserEnabled"`
 		BuiltinBrowserAllowInvalidCertificates *bool   `json:"builtinBrowserAllowInvalidCertificates"`
+		ReasoningLoopGuardEnabled              *bool   `json:"reasoningLoopGuardEnabled"`
 		Opacity                                float64 `json:"opacity"`
 		Dim                                    float64 `json:"dim"`
 		FocusX                                 float64 `json:"focusX"`
@@ -127,7 +135,13 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	imageInputWasEnabled := edit.DesktopImageInputEnabled()
 	imageInputChanging := body.ImageInputEnabled != nil && imageInputWasEnabled != *body.ImageInputEnabled
 	showImageWasEnabled := edit.DesktopShowImageEnabled()
+	showFileWasEnabled := edit.DesktopShowFileEnabled()
+	viewVideoWasEnabled := edit.DesktopViewVideoEnabled()
+	mergeImagesWasEnabled := edit.DesktopMergeImagesEnabled()
 	showImageChanging := body.ShowImageEnabled != nil && showImageWasEnabled != *body.ShowImageEnabled
+	showFileChanging := body.ShowFileEnabled != nil && showFileWasEnabled != *body.ShowFileEnabled
+	viewVideoChanging := body.ViewVideoEnabled != nil && viewVideoWasEnabled != *body.ViewVideoEnabled
+	mergeImagesChanging := body.MergeImagesEnabled != nil && mergeImagesWasEnabled != *body.MergeImagesEnabled
 	builtinTimerWasEnabled := edit.DesktopBuiltinTimerEnabled()
 	builtinTimerChanging := body.BuiltinTimerEnabled != nil && builtinTimerWasEnabled != *body.BuiltinTimerEnabled
 	waitHintWasEnabled := edit.DesktopWaitTimeoutHintEnabled()
@@ -138,7 +152,9 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	builtinBrowserChanging := body.BuiltinBrowserEnabled != nil && builtinBrowserWasEnabled != *body.BuiltinBrowserEnabled
 	builtinBrowserAllowedInvalidCertificates := edit.DesktopBuiltinBrowserAllowInvalidCertificates()
 	builtinBrowserCertificatePolicyChanging := body.BuiltinBrowserAllowInvalidCertificates != nil && builtinBrowserAllowedInvalidCertificates != *body.BuiltinBrowserAllowInvalidCertificates
-	runtimeChanging := imageInputChanging || showImageChanging || builtinTimerChanging || waitHintChanging || sendTsChanging || builtinBrowserChanging || builtinBrowserCertificatePolicyChanging
+	reasoningLoopGuardWasEnabled := edit.DesktopReasoningLoopGuardEnabled()
+	reasoningLoopGuardChanging := body.ReasoningLoopGuardEnabled != nil && reasoningLoopGuardWasEnabled != *body.ReasoningLoopGuardEnabled
+	runtimeChanging := imageInputChanging || showImageChanging || showFileChanging || viewVideoChanging || mergeImagesChanging || builtinTimerChanging || waitHintChanging || sendTsChanging || builtinBrowserChanging || builtinBrowserCertificatePolicyChanging || reasoningLoopGuardChanging
 	if runtimeChanging && currentModelRef(s.ctl()) != "" {
 		var err error
 		if s.hub != nil {
@@ -170,6 +186,15 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	if body.ShowImageEnabled != nil {
 		_ = edit.SetDesktopShowImageEnabled(*body.ShowImageEnabled)
 	}
+	if body.ShowFileEnabled != nil {
+		_ = edit.SetDesktopShowFileEnabled(*body.ShowFileEnabled)
+	}
+	if body.ViewVideoEnabled != nil {
+		_ = edit.SetDesktopViewVideoEnabled(*body.ViewVideoEnabled)
+	}
+	if body.MergeImagesEnabled != nil {
+		_ = edit.SetDesktopMergeImagesEnabled(*body.MergeImagesEnabled)
+	}
 	if body.WaitTimeoutHintEnabled != nil {
 		_ = edit.SetDesktopWaitTimeoutHintEnabled(*body.WaitTimeoutHintEnabled)
 	}
@@ -184,6 +209,9 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.BuiltinBrowserAllowInvalidCertificates != nil {
 		_ = edit.SetDesktopBuiltinBrowserAllowInvalidCertificates(*body.BuiltinBrowserAllowInvalidCertificates)
+	}
+	if body.ReasoningLoopGuardEnabled != nil {
+		_ = edit.SetDesktopReasoningLoopGuardEnabled(*body.ReasoningLoopGuardEnabled)
 	}
 	if body.CompletionNotificationsEnabled != nil {
 		edit.Notifications.Enabled = *body.CompletionNotificationsEnabled
@@ -208,7 +236,7 @@ func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone, edit.DesktopBuiltinTimerEnabled(), edit.DesktopWaitTimeoutHintEnabled(), edit.DesktopSendTimestampsEnabled(), edit.DesktopBuiltinBrowserEnabled(), edit.DesktopBuiltinBrowserAllowInvalidCertificates()))
+	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.DesktopShowFileEnabled(), edit.DesktopViewVideoEnabled(), edit.DesktopMergeImagesEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone, edit.DesktopBuiltinTimerEnabled(), edit.DesktopWaitTimeoutHintEnabled(), edit.DesktopSendTimestampsEnabled(), edit.DesktopBuiltinBrowserEnabled(), edit.DesktopBuiltinBrowserAllowInvalidCertificates(), edit.DesktopReasoningLoopGuardEnabled()))
 }
 
 func (s *Server) uploadWallpaper(w http.ResponseWriter, r *http.Request) {
@@ -249,7 +277,7 @@ func (s *Server) uploadWallpaper(w http.ResponseWriter, r *http.Request) {
 	if prev != "" && prev != name {
 		_ = os.Remove(filepath.Join(appearanceDir(), prev))
 	}
-	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone, edit.DesktopBuiltinTimerEnabled(), edit.DesktopWaitTimeoutHintEnabled(), edit.DesktopSendTimestampsEnabled(), edit.DesktopBuiltinBrowserEnabled(), edit.DesktopBuiltinBrowserAllowInvalidCertificates()))
+	writeJSON(w, viewOf(edit.Desktop.Appearance, edit.DesktopLanguage(), edit.DesktopImageInputEnabled(), edit.DesktopShowImageEnabled(), edit.DesktopShowFileEnabled(), edit.DesktopViewVideoEnabled(), edit.DesktopMergeImagesEnabled(), edit.Notifications.Enabled && edit.Notifications.TurnDone, edit.DesktopBuiltinTimerEnabled(), edit.DesktopWaitTimeoutHintEnabled(), edit.DesktopSendTimestampsEnabled(), edit.DesktopBuiltinBrowserEnabled(), edit.DesktopBuiltinBrowserAllowInvalidCertificates(), edit.DesktopReasoningLoopGuardEnabled()))
 }
 
 func (s *Server) clearWallpaper(w http.ResponseWriter, r *http.Request) {

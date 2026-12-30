@@ -70,6 +70,7 @@ type BranchMeta struct {
 	// old zero that may have swallowed a decode error.
 	Turns        int               `json:"turns,omitempty"`
 	Preview      string            `json:"preview,omitempty"`
+	Upstream     string            `json:"upstream,omitempty"`
 	InFlightTurn *InFlightTurnMeta `json:"in_flight_turn,omitempty"`
 }
 
@@ -581,6 +582,16 @@ func LoadSessionModel(sessionPath string) (string, bool) {
 	return model, true
 }
 
+// LoadSessionUpstream reads the last identified upstream route saved beside a
+// session transcript, so a resumed session can show it again.
+func LoadSessionUpstream(sessionPath string) string {
+	meta, ok, err := LoadBranchMeta(sessionPath)
+	if err != nil || !ok {
+		return ""
+	}
+	return strings.TrimSpace(meta.Upstream)
+}
+
 // SetBranchModelPreserveUpdated stores the canonical provider/model ref without
 // changing the session activity timestamp.
 func SetBranchModelPreserveUpdated(sessionPath, model string) error {
@@ -605,7 +616,7 @@ func SetBranchModelPreserveUpdated(sessionPath, model string) error {
 // markActivity bumps UpdatedAt (the autosave path passes true on a real turn);
 // false preserves it (used to backfill legacy sessions during a read). An empty
 // model leaves the stored model untouched.
-func UpdateSessionMeta(sessionPath, model, preview string, turns int, markActivity bool) error {
+func UpdateSessionMeta(sessionPath, model, preview string, turns int, markActivity bool, upstream ...string) error {
 	if sessionPath == "" {
 		return fmt.Errorf("empty session path")
 	}
@@ -620,6 +631,11 @@ func UpdateSessionMeta(sessionPath, model, preview string, turns int, markActivi
 	}
 	if strings.TrimSpace(model) != "" {
 		m.Model = strings.TrimSpace(model)
+	}
+	if len(upstream) > 0 {
+		if name := strings.TrimSpace(upstream[0]); name != "" {
+			m.Upstream = name
+		}
 	}
 	m.Preview = preview
 	m.Turns = turns
