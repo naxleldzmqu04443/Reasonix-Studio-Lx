@@ -107,6 +107,15 @@
 .or-logo.fallback{display:grid;place-items:center;background:#dde9ff;color:#263d70;font-weight:650}
 .or-name{font-size:15px;line-height:1.3}
 .or-panel .or-slug{margin-top:2px;font-size:11px;line-height:1.2}
+.or-badges{display:flex;align-items:center;gap:6px}
+.or-slugrow{display:flex;align-items:center;gap:6px;margin-top:2px}
+.or-slugrow .or-slug{margin-top:0}
+.or-shield{display:inline-flex;color:var(--or-sub)}
+.or-shield svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.or-shield.positive{color:#18bd80}
+.or-shield.info{color:#3b82f6}
+.or-shield.warning{color:#e6a038}
+.or-shield.negative{color:#e0524f}
 .or-prices,.or-perf,.or-grid{display:grid;grid-template-columns:1fr 1fr 1.16fr;gap:12px 6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .or-prices,.or-perf{margin-top:10px}
 .or-prices{padding-top:10px;border-top:1px solid var(--or-rule)}

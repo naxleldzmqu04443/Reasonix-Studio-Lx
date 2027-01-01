@@ -13,7 +13,7 @@ type WindowState = {
 type Request = { action: string; runtime?: string; root?: string; path?: string; title?: string;
   updatedAt?: number; runtimeId?: string; query?: string; content?: boolean; caseSensitive?: boolean; searchId?: number };
 
-const actions = new Set(["sessions", "searchSessions", "openSession", "deleteSession", "renameSession", "newSession", "addWorkspace"]);
+const actions = new Set(["sessions", "searchSessions", "openSession", "deleteSession", "renameSession", "newSession", "addWorkspace", "closeTab"]);
 export const isWorkspaceAction = (action: string) => actions.has(action);
 
 export function workspaceSnapshot(state: WindowState, tree = state.tree, searching = false) {
@@ -111,6 +111,13 @@ export function useMobileWorkspaces(state: WindowState) {
             if(id)await hub.close(id);
             if(session)await hub.removeSession(session.path);
           }finally{await current.reloadPanes();}
+          return {ok:true};
+        }
+        if(data.action==="closeTab"){
+          const id=String(data.runtimeId??"");
+          if(!current.runtimes.some(r=>r.id===id))throw Error("这条会话已在电脑上关闭");
+          await hub.close(id);
+          await current.reloadPanes();
           return {ok:true};
         }
         if(data.action==="renameSession"){

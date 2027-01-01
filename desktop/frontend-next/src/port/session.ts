@@ -103,6 +103,9 @@ export interface SessionStatus {
   // Cumulative wall-clock work for this session. It keeps advancing while the
   // active turn waits for approval and pauses at TurnDone.
   runDurationMs?: number;
+  // The newest run's own duration (a running turn counts up to now); the App
+  // shows it as 本次运行时长 right under 运行时间.
+  lastRunDurationMs?: number;
   // A failed turn left something Continue can replay; a reopened window reads
   // this instead of waiting for the next failure.
   canContinue?: boolean;

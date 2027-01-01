@@ -19,6 +19,47 @@ const num=(x,n=6)=>Number(x).toLocaleString("en-US",{maximumFractionDigits:n})
 const price=(x,factor=1e6)=>!known(x)?"—":Number(x)===0?"免费":"$"+num(x*factor,9)
 const pct=x=>known(x)?num(x,2)+"%":"—"
 const precision=r=>!r.quantization||r.quantization==="unknown"?"unknown":r.quantization.toUpperCase()
+
+// OpenRouter 官网的隐私徽章：training / retainsPrompts / safetyRetention / verifiedZdr 的组合
+const POLICY={
+  "trains-retains":["训练","negative","该供应商可能把提示词用于训练，并保留提示数据"],
+  "trains-does-not-retain":["训练","negative","该供应商可能把提示词用于训练，但不保留提示数据"],
+  "trains-unreported":["训练","negative","该供应商可能把提示词用于训练，未报告是否保留提示数据"],
+  logs:["保留","warning","该供应商会保留提示词，但不用于训练"],
+  unreported:["未报告","neutral","不用于训练，但未报告是否保留提示词"],
+  unknown:["未知","neutral","临时供应商，训练和保留策略未知"],
+  zdr:["ZDR","positive","不用于训练，也不保留提示数据"],
+  "verified-zdr":["已验证 ZDR","positive","不用于训练、不保留提示数据，并经第三方验证"],
+  "safety-retention":["ZDR · 安全保留","info","不用于训练；为防滥用可能保留提示与回复"],
+  "verified-safety-retention":["已验证 ZDR · 安全保留","info","不用于训练；为防滥用可能保留提示与回复，并经第三方验证"]
+}
+function policyState(r){
+  const p=r.privacy
+  if(!p)return null
+  if(r.provisional)return "unknown"
+  const t=p.training===true,ret=p.retainsPrompts,s=p.safetyRetention===true,z=p.verifiedZdr===true
+  if(ret==null)return t?"trains-unreported":"unreported"
+  if(t)return ret?"trains-retains":"trains-does-not-retain"
+  if(ret)return "logs"
+  if(s)return z?"verified-safety-retention":"safety-retention"
+  return z?"verified-zdr":"zdr"
+}
+const SHIELD='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>'
+const MARK={positive:'<path d="m9 12 2 2 4-4"/>',info:'<path d="m9 12 2 2 4-4"/>',warning:'<path d="M12 8v4m0 4h.01"/>',negative:'<path d="M12 8v4m0 4h.01"/>',neutral:'<path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3M12 17h.01"/>'}
+// 精度下面那排标识：隐私盾牌 + in-region 国旗；数据来自 PC 解析的模型页，旧版 PC 没有就不显示
+function badges(r){
+  const box=el("div","or-badges")
+  const state=policyState(r)
+  if(state){
+    const [label,tone,desc]=POLICY[state]
+    const icon=el("span","or-shield "+tone)
+    icon.innerHTML=SHIELD+MARK[tone]+"</svg>"
+    icon.title="隐私："+label+" · "+desc
+    icon.setAttribute("aria-label","隐私："+label+" · "+desc)
+    box.append(icon)
+  }
+  return box
+}
 function logo(r){
   const name=r.provider_name||r.tag
   const src=providerIcon(name)||providerIcon(r.tag)
@@ -165,7 +206,9 @@ function details(r,history){
     ...(r.pricing.request?[["单次请求",price(r.pricing.request,1)]]:[]),
     ...(s?[["实际输入",price(s.effectiveInputPrice,1)],["实际输出",price(s.effectiveOutputPrice,1)],
       ["缓存命中",known(s.cacheHitRate)?pct(100*s.cacheHitRate):"—"]]:[])])
-  group("端点规格",[["标识",r.tag],["精度",precision(r)],["上下文",r.context_length?num(r.context_length):"—"],
+  const prov=r.provider||{},dcs=prov.datacenters||[]
+  const place=prov.headquarters||dcs[0]||""
+  group("端点规格",[...(place?[["集群信息",place]]:[]),["标识",r.tag],["精度",precision(r)],["上下文",r.context_length?num(r.context_length):"—"],
     ["最大输出",r.max_completion_tokens?num(r.max_completion_tokens):"—"]])
   group("可用率",[["5 分钟",rate(r.uptime_last_5m)],["30 分钟",rate(r.uptime_last_30m)],["24 小时",rate(r.uptime_last_1d)]])
   if(r.supported_parameters?.length){
@@ -379,8 +422,13 @@ export function showRoutes({owner,load,save,page,history,current,mobile=false}){
       const name=el("div","or-title")
       name.append(el("b","or-name",r.provider_name||r.tag),el("small","or-precision",precision(r)))
       if(r.pricing.discount>0&&r.pricing.discount<=1)name.append(el("small","or-off","−"+pct(r.pricing.discount*100)))
-      const label=el("div")
-      label.append(name,el("small","or-slug",tag))
+      const chips=badges(r)
+      const label=el("div"),slug=el("small","or-slug",tag)
+      if(chips.childNodes.length){
+        const row=el("div","or-slugrow")
+        row.append(slug,chips)
+        label.append(name,row)
+      }else label.append(name,slug)
       pick.append(el("span","or-index",index+1),logo(r),label)
       const add=btn("",()=>toggle(tag),"or-add")
       const path=idx>=0?"M4.5 12.5 10 18 20 6.5":"M12 5v14M5 12h14"

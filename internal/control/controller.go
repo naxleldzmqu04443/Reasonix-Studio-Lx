@@ -4677,6 +4677,16 @@ func (c *Controller) SessionWorkDurationMs() int64 {
 	return duration
 }
 
+// SessionLastRunDurationMs is the newest run's own duration — a turn still
+// running counts up to now. SessionWorkDurationMs 是全会话累计，手机端「本次运行
+// 时长」用这一个。
+func (c *Controller) SessionLastRunDurationMs() int64 {
+	if c == nil || c.executor == nil {
+		return 0
+	}
+	return c.executor.Session().LastRunWorkDurationMs(c.Running())
+}
+
 // SessionHasUnsavedChanges tells desktop history whether it may safely refresh
 // an idle view from the durable WAL. A failed or contended save can leave the
 // controller with a newer in-memory transcript; replacing that view from disk

@@ -16,8 +16,13 @@ func (c *Controller) CanContinueResponse() bool {
 	if c == nil || c.Running() {
 		return false
 	}
-	_, resumable := c.executor.InterruptedResponse()
-	return resumable
+	if _, resumable := c.executor.InterruptedResponse(); resumable {
+		return true
+	}
+	// 手动停止、以及不留下可续写残片的失败，同样要能接着跑：只要尾部还留着
+	// 未消费的中断记录，「继续」就可用。
+	_, pending := c.executor.PendingInterruptedTurn()
+	return pending
 }
 
 func (c *Controller) ContinueResponse() error {
@@ -25,6 +30,9 @@ func (c *Controller) ContinueResponse() error {
 		return ErrTurnRunning
 	}
 	previous, ok := c.executor.InterruptedResponse()
+	if !ok {
+		previous, ok = c.executor.PendingInterruptedTurn()
+	}
 	if !ok {
 		return ErrNoInterruptedResponse
 	}

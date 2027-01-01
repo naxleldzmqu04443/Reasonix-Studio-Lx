@@ -21,6 +21,29 @@ type day struct {
 	Uptime  *float64 `json:"uptime"`
 	Minutes int      `json:"judgedMinutes"`
 }
+
+// DataPolicy is the privacy policy an endpoint declares on the model page:
+// whether prompts train, whether they are retained, and the policy links.
+type DataPolicy struct {
+	Training          *bool  `json:"training"`
+	RetainsPrompts    *bool  `json:"retainsPrompts"`
+	CanPublish        *bool  `json:"canPublish"`
+	SafetyRetention   *bool  `json:"safetyRetention"`
+	VerifiedZdr       *bool  `json:"verifiedZdr"`
+	TermsOfServiceURL string `json:"termsOfServiceURL,omitempty"`
+	PrivacyPolicyURL  string `json:"privacyPolicyURL,omitempty"`
+}
+
+// ProviderInfo is the provider an endpoint belongs to: where it is registered
+// (headquarters) and the countries its datacenters are in.
+type ProviderInfo struct {
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	DisplayName  string   `json:"displayName"`
+	Headquarters string   `json:"headquarters"`
+	Datacenters  []string `json:"datacenters"`
+}
+
 type endpointMeta struct {
 	ID       string
 	Tag      string `json:"provider_slug"`
@@ -31,6 +54,10 @@ type endpointMeta struct {
 		Latency    *float64 `json:"p50_latency"`
 		Throughput *float64 `json:"p50_throughput"`
 	} `json:"stats"`
+	Region       string        `json:"provider_region"`
+	Policy       *DataPolicy   `json:"data_policy"`
+	ProviderInfo *ProviderInfo `json:"provider_info"`
+	Provisional  bool          `json:"is_provisional"`
 }
 type stats struct {
 	meta      map[string]endpointMeta

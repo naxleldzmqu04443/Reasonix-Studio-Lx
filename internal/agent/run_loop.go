@@ -114,7 +114,11 @@ func (a *Agent) beginRunTurn(ctx context.Context, input string) (rawInput string
 	rawInput = RawUserInput(ctx, input)
 	previous, continuing := provider.Message{}, isResponseContinuation(ctx)
 	if continuing {
-		previous, _ = a.InterruptedResponse()
+		var ok bool
+		previous, ok = a.InterruptedResponse()
+		if !ok {
+			previous, _ = a.PendingInterruptedTurn()
+		}
 		rawInput = UserMessageText(previous)
 	}
 	providerInput := input

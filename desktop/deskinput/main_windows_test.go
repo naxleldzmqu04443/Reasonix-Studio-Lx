@@ -88,3 +88,41 @@ func TestIconAnchor(t *testing.T) {
 		}
 	}
 }
+
+func TestTextPaths(t *testing.T) {
+	oldInject, oldVM := inject, virtualMachine
+	defer func() { inject, virtualMachine = oldInject, oldVM }()
+	var events []input
+	inject = func(in input) bool { events = append(events, in); return true }
+	c := controller{}
+
+	// 普通窗口：整串走 KEYEVENTF_UNICODE
+	virtualMachine = func() bool { return false }
+	if !c.handle(event{Op: "text", Text: "a"}) || len(events) != 2 ||
+		events[0] != (input{Kind: 1, A: 'a' << 16, B: 4}) || events[1] != (input{Kind: 1, A: 'a' << 16, B: 6}) {
+		t.Fatal("unicode", events)
+	}
+
+	// 虚拟机窗口：ASCII 走真实按键，需要上挡的字母带着 Shift
+	virtualMachine = func() bool { return true }
+	events = nil
+	if !c.handle(event{Op: "text", Text: "Ab"}) || len(events) != 6 {
+		t.Fatal("keys", events)
+	}
+	want := []input{
+		{Kind: 1, A: 0x10, B: 0}, {Kind: 1, A: 'A', B: 0}, {Kind: 1, A: 'A', B: 2}, {Kind: 1, A: 0x10, B: 2},
+		{Kind: 1, A: 'B', B: 0}, {Kind: 1, A: 'B', B: 2},
+	}
+	for i := range want {
+		if events[i] != want[i] {
+			t.Fatal(i, events)
+		}
+	}
+
+	// 虚拟机窗口里非 ASCII 还是退回 Unicode，别丢字
+	events = nil
+	if !c.handle(event{Op: "text", Text: "中"}) || len(events) != 2 ||
+		events[0] != (input{Kind: 1, A: 0x4e2d << 16, B: 4}) || events[1] != (input{Kind: 1, A: 0x4e2d << 16, B: 6}) {
+		t.Fatal("cjk", events)
+	}
+}

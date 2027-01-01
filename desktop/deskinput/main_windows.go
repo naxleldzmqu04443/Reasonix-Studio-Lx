@@ -6,7 +6,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -17,6 +19,13 @@ var user = syscall.NewLazyDLL("user32.dll")
 var sendInput = user.NewProc("SendInput")
 var metrics = user.NewProc("GetSystemMetrics")
 var getPoint = user.NewProc("GetCursorPos")
+var vkKeyScan = user.NewProc("VkKeyScanW")
+var kernel32 = syscall.NewLazyDLL("kernel32.dll")
+var getForegroundWindow = user.NewProc("GetForegroundWindow")
+var windowThreadProcess = user.NewProc("GetWindowThreadProcessId")
+var openProcess = kernel32.NewProc("OpenProcess")
+var processImageName = kernel32.NewProc("QueryFullProcessImageNameW")
+var closeHandle = kernel32.NewProc("CloseHandle")
 
 // INPUT's union begins at offset 8 on Windows x64.
 type input struct{ Kind, Pad, A, B, C, D, E, F, G, H uint32 }
@@ -84,6 +93,88 @@ func (c *controller) release() {
 		}
 	}
 }
+
+// vmForeground reports whether the foreground window is a virtual machine
+// console (VMware Workstation and friends). Their keyboard filter only
+// forwards hardware key presses, so KEYEVENTF_UNICODE text lands as garbage.
+// virtualMachine is swappable so tests can exercise both text paths.
+var virtualMachine = vmForeground
+
+func vmForeground() bool {
+	h, _, _ := getForegroundWindow.Call()
+	if h == 0 {
+		return false
+	}
+	var pid uint32
+	windowThreadProcess.Call(h, uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return false
+	}
+	const queryLimited = 0x1000
+	ph, _, _ := openProcess.Call(queryLimited, 0, uintptr(pid))
+	if ph == 0 {
+		return false
+	}
+	defer closeHandle.Call(ph)
+	buf := make([]uint16, 260)
+	n := uint32(len(buf))
+	if ok, _, _ := processImageName.Call(ph, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); ok == 0 {
+		return false
+	}
+	name := strings.ToLower(filepath.Base(syscall.UTF16ToString(buf[:n])))
+	return strings.HasPrefix(name, "vmware") || name == "vmplayer.exe" || strings.Contains(name, "virtualbox") || name == "vmconnect.exe"
+}
+
+func (c *controller) typeTextUnicode(s string) bool {
+	for _, u := range utf16.Encode([]rune(s)) {
+		if !inject(input{Kind: 1, A: uint32(u) << 16, B: 4}) || !inject(input{Kind: 1, A: uint32(u) << 16, B: 6}) {
+			return false
+		}
+	}
+	return true
+}
+
+// typeTextKeys types each character through its real key so the VM forwards
+// it; characters with no key on the layout (中文等) stay on the Unicode path.
+func (c *controller) typeTextKeys(s string) bool {
+	for _, r := range s {
+		if r < 0x80 && c.typeASCII(byte(r)) {
+			continue
+		}
+		if !c.typeTextUnicode(string(r)) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *controller) typeASCII(b byte) bool {
+	v, _, _ := vkKeyScan.Call(uintptr(b))
+	if int16(v) == -1 {
+		return false
+	}
+	vk, mods := int(v&0xff), int(v>>8)
+	if mods&^1 != 0 {
+		return false
+	}
+	const shift = 0x10
+	if mods == 1 {
+		if !c.key(shift, true) {
+			return false
+		}
+		// VMware 的键盘过滤驱动跟不上同一瞬间的按下：修饰键先落下再按字键。
+		time.Sleep(30 * time.Millisecond)
+	}
+	ok := c.key(vk, true) && c.key(vk, false)
+	if mods == 1 {
+		time.Sleep(10 * time.Millisecond)
+		c.key(shift, false)
+		// 松开 Shift 后也要留一点时间，VMware 下一个字才不会顶着上挡键打出来。
+		time.Sleep(30 * time.Millisecond)
+	}
+	return ok
+}
+
 func (c *controller) place(e event) bool {
 	a := c.area
 	if e.X < 0 || e.X > 1 || e.Y < 0 || e.Y > 1 || a.Width <= 0 || a.Height <= 0 {
@@ -128,12 +219,10 @@ func (c *controller) handle(e event) bool {
 		if len(e.Text) > 8192 {
 			return false
 		}
-		for _, u := range utf16.Encode([]rune(e.Text)) {
-			if !inject(input{Kind: 1, A: uint32(u) << 16, B: 4}) || !inject(input{Kind: 1, A: uint32(u) << 16, B: 6}) {
-				return false
-			}
+		if virtualMachine() {
+			return c.typeTextKeys(e.Text)
 		}
-		return true
+		return c.typeTextUnicode(e.Text)
 	case "move":
 		return c.place(e)
 	case "left":

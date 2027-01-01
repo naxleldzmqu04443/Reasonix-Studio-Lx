@@ -290,8 +290,16 @@ function PaneView({ port, rt, title, active, visible, sideHost, side, onFocus, o
   // /status is polled four times a second while a turn runs, and most of those
   // answers are word-for-word the previous one. Swapping in an equal object
   // would repaint the rail and the composer for no news at all.
+  const continueOffered = useRef(false);
   const applyStatus = useCallback((next: SessionStatus) => {
     setStatus((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    // /status.canContinue 是权威值：手动停止、以及不留下可续写残片的失败都会让它为 true。
+    // 流停止后轮询只剩最后一次，靠这一处把「继续」按钮立起来。
+    const offered = Boolean(next.canContinue);
+    if (continueOffered.current !== offered) {
+      continueOffered.current = offered;
+      dispatch({ kind: "__continue", value: offered } as never);
+    }
   }, []);
 
   const refreshStatus = useCallback(() => {

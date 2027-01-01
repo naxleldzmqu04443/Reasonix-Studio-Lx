@@ -160,6 +160,7 @@ export function useCompanion(ctx:Context){
         }else changes.push({i,row:project(item)});
       });
       void publish({kind:"state",reset:!previous,runtime:c.runtime,title:c.title,running:s.running,
+        canContinue:!s.running&&(s.canContinueResponse||!!c.status?.canContinue),
         modelRef:c.status?.modelRef??"",effort:c.status?.effort||"auto",
         doing:s.doing,error:s.error,count:s.items.length,changes,queue:c.pendingSteers.map(queueItem),mobileComposer:2,waitHintEnabled:!!c.waitHintEnabled,images:c.imageInputEnabled});
       previous=c;
@@ -219,7 +220,7 @@ export function useCompanion(ctx:Context){
       const data={kind:"metrics",routerVersion,runtime,metrics:s.metrics,agents,trail:rateTrail.points,peak:rateTrail.peak,tps,
         cost:sessionMoney(s.metrics),plan:s.plan,timers,
         jobs:status?.jobs?.map(j=>({label:j.label,status:j.status}))??[],
-        duration:status?.runDurationMs??0,ctx,
+        duration:status?.runDurationMs??0,lastDuration:status?.lastRunDurationMs??0,ctx,
         contextLabel:ctx?.window?tokens(ctx.used)+" / "+tokens(ctx.window):"—",
         threshold:ctx?.compactAt?tokens(ctx.compactAt).replace(/k$/,"K"):"—"};
       const signature=JSON.stringify(data);
@@ -405,12 +406,18 @@ export function useCompanion(ctx:Context){
             return {ok:true};
           }finally{editing=false;await c.refreshSteers().catch(()=>{});}
         }
+        case "complete":{
+          const line=String(data.line??"");
+          if(line.length>8192)throw Error("输入内容太长");
+          const cursor=Number.isFinite(data.cursor)?data.cursor:line.length;
+          return c.port.complete(line,cursor);
+        }
         case "submit":{
           if(sending)throw Error("上一条消息正在发送");
           sending=true;
           try{
             let text=String(data.text??"").trim();
-            if (/^[!/]/.test(text)) throw Error("请在桌面执行命令");
+            if (/^!/.test(text)) throw Error("请在桌面执行命令"); // "/" 斜杠命令交给 kernel，"!" shell 命令本端不支持
             if(data.handles?.length){
               if(!Array.isArray(data.handles))throw Error("附件列表无效");
               const refs=data.handles.map((id:string)=>lookup(data.client,id).serialized);
@@ -428,6 +435,7 @@ export function useCompanion(ctx:Context){
           break;
         }
         case "cancel":return c.port.cancel();
+        case "continueResponse":return c.port.continueResponse();
         case "approve":
           if(row?.t==="approval"&&!row.verdict)return c.approve(row.id,row.a.id,data.allow?"once":"deny");
           break;
@@ -436,7 +444,6 @@ export function useCompanion(ctx:Context){
           break;
         case "browserNav":{
           if(!mirrorEnabled||!latest.current.port.browserTabs)throw Error("请先启用内置浏览器和镜像");
-          if(c.session.running)throw Error("Agent 工作中，暂时只读");
           await browserCommand(c.port,tabs,data.op,data.tab,data.url);
           await refreshTabs();
           return;
@@ -453,7 +460,6 @@ export function useCompanion(ctx:Context){
         }
         case "stop":if(!data.streamId||data.streamId===mirror.streamId)mirror.stop();return;
         case "input":
-          if(c.session.running)throw Error("Agent 工作中，暂时只读");
           if(!mirror.target||!tabs.some(t=>t.id===data.tab&&t.target===mirror.target))throw Error("请重新连接镜像");
           return bridge.invoke("input",{...data.input,target:mirror.target});
       }

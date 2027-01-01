@@ -41,6 +41,13 @@ type Endpoint struct {
 	Params     []string    `json:"supported_parameters"`
 	Summary    *summary    `json:"summary,omitempty"`
 	Days       []day       `json:"days,omitempty"`
+
+	// Page-only facts (see stats.go): the endpoint's privacy policy status, the
+	// region it declares and the provider behind it. Absent when the page missed.
+	Region      string        `json:"region,omitempty"`
+	Privacy     *DataPolicy   `json:"privacy,omitempty"`
+	Provider    *ProviderInfo `json:"provider,omitempty"`
+	Provisional bool          `json:"provisional,omitempty"`
 }
 
 func (s Source) get(ctx context.Context, path string, private bool) ([]byte, error) {
@@ -132,6 +139,10 @@ func (s Source) load(ctx context.Context, model string) ([]Endpoint, error) {
 		seen[row.Tag] = true
 		if id := extra.ids[row.Tag]; id != "" {
 			row.meta = extra.meta[id]
+			row.Region = row.meta.Region
+			row.Privacy = row.meta.Policy
+			row.Provider = row.meta.ProviderInfo
+			row.Provisional = row.meta.Provisional
 			if perf := row.meta.Stats; perf != nil {
 				if (row.Latency == nil || row.Latency.P50 == nil) && perf.Latency != nil {
 					seconds := *perf.Latency / 1000

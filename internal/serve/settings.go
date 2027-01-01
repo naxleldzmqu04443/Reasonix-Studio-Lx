@@ -178,6 +178,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	// Sample after external balance work and after checking for active jobs.
 	// An idle client stops polling when the last job leaves the response.
 	sess["runDurationMs"] = s.ctl().SessionWorkDurationMs()
+	// 本次运行时长：最后一轮自己的时长（运行中按当前时钟推进）。SessionAPI 的测试
+	// 替身不用跟着长方法，所以按可选能力探测。
+	if last, ok := s.ctl().(interface{ SessionLastRunDurationMs() int64 }); ok {
+		sess["lastRunDurationMs"] = last.SessionLastRunDurationMs()
+	}
 	if s.ctl().CanContinueResponse() {
 		sess["canContinue"] = true
 	}

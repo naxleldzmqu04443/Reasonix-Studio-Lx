@@ -520,9 +520,9 @@ class Companion {
         return respond(res,200,await this.desktop.command(peer,name,data));
       }catch(error){return respond(res,409,{error:error.message});}
     }
-    const permission = new Map([["memories","read"],["saveMemory","chat"],["deleteMemory","chat"],["stageImage","chat"],["stageFile","chat"],["stageFileChunk","chat"],["stageFileCommit","chat"],["steerNow","chat"],["steerEdit","chat"],["steerPreview","read"],["submit","chat"],["cancel","chat"],["answer","chat"],
+    const permission = new Map([["memories","read"],["saveMemory","chat"],["deleteMemory","chat"],["stageImage","chat"],["stageFile","chat"],["stageFileChunk","chat"],["stageFileCommit","chat"],["steerNow","chat"],["steerEdit","chat"],["steerPreview","read"],["submit","chat"],["cancel","chat"],["continueResponse","chat"],["answer","chat"],
       ["approve","approve"],["offer","mirror"],["browserNav","control"],["input","control"],["stop","mirror"],["image","read"],
-      ["readTab","read"],["selectTab","chat"],["routerList","read"],["routerHistory","read"],["routerSelect","chat"],["routerPage","chat"],["models","read"],["setModel","chat"],["setEffort","chat"],["sessions","read"],["addWorkspace","chat"],["listDirectory","chat"],["createDirectory","chat"],["openSession","chat"],["deleteSession","chat"],["renameSession","chat"],["newSession","chat"],["searchSessions","read"]]).get(data.action);
+      ["readTab","read"],["selectTab","chat"],["closeTab","chat"],["routerList","read"],["routerHistory","read"],["routerSelect","chat"],["routerPage","chat"],["models","read"],["setModel","chat"],["setEffort","chat"],["sessions","read"],["addWorkspace","chat"],["listDirectory","chat"],["createDirectory","chat"],["openSession","chat"],["deleteSession","chat"],["renameSession","chat"],["newSession","chat"],["searchSessions","read"]]).get(data.action);
     if(!permission || (permission!=="read" && !this.options[permission])) return respond(res,403,{error:"PC 未授权此操作"});
     if(data.action==="readTab"){
       const tab=this.rosterData?.tabs.find(t=>t.id===peer.runtime);
@@ -534,7 +534,7 @@ class Companion {
       if(!this.rosterData?.tabs.some(t=>t.id===data.runtimeId))return respond(res,409,{error:"该会话已关闭"});
       this.select(token,data.runtimeId);return respond(res,200,{ok:true});
     }
-    const globalAction=["sessions","searchSessions","deleteSession","renameSession","openSession","newSession","addWorkspace","listDirectory","createDirectory"].includes(data.action);
+    const globalAction=["sessions","searchSessions","deleteSession","renameSession","openSession","newSession","addWorkspace","listDirectory","createDirectory","closeTab"].includes(data.action);
     const binding=this.rooms.get(peer.runtime);
     if(!globalAction&&(!binding||peer.runtime!==data.runtime))return respond(res,409,{error:"会话已变化，请重新确认"});
     if(["listDirectory","createDirectory","addWorkspace"].includes(data.action)){

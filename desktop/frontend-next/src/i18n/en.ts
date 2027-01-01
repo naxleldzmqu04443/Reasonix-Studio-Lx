@@ -277,7 +277,8 @@ export const EN: Record<string, string> = {
   "↓ 回到最新": "↓ Back to latest",
   "停下": "Stop",
   "发送": "Send",
-  "有什么可以做的吗？": "Anything I can do?",
+  "交待一个任务，回车发送…　/ 调用命令与技能，@ 引用文件":
+    "Describe a task, press Enter…　/ for commands and skills, @ to reference files",
   "知道了": "Got it",
   "强度": "Effort",
   "批准": "Approvals",

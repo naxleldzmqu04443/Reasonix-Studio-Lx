@@ -64,13 +64,19 @@ func scanSessionWorkDuration(messages []provider.Message) sessionDurationCache {
 }
 
 func (c sessionDurationCache) value(active bool, now time.Time) int64 {
+	return c.completed + c.current(active, now)
+}
+
+// current is the newest run's own clock: the finished turn's recorded high
+// water mark, or, while a turn is active, the wall clock since it started.
+func (c sessionDurationCache) current(active bool, now time.Time) int64 {
 	current := c.currentMax
 	if active && c.inRun && c.startedAt > 0 {
 		if elapsed := now.UnixMilli() - c.startedAt; elapsed > current {
 			current = elapsed
 		}
 	}
-	return c.completed + max(current, 0)
+	return max(current, 0)
 }
 
 func sessionWorkDurationMsAt(messages []provider.Message, active bool, now time.Time) int64 {
@@ -132,4 +138,20 @@ func (s *Session) WorkDurationMs(active bool) int64 {
 		s.durationCache.version = s.version
 	}
 	return s.durationCache.value(active, time.Now())
+}
+
+// LastRunWorkDurationMs is the newest run's own duration — WorkDurationMs sums
+// every run, this one is 本次运行时长 on the phone.
+func (s *Session) LastRunWorkDurationMs(active bool) int64 {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.durationCache.valid || s.durationCache.version != s.version {
+		s.durationCache = scanSessionWorkDuration(s.Messages)
+		s.durationCache.valid = true
+		s.durationCache.version = s.version
+	}
+	return s.durationCache.current(active, time.Now())
 }
